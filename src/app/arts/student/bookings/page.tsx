@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { isPastDate, isWithinJoinWindow } from "@/lib/time";
 import { bookingStatusFilter } from "@/lib/bookings";
-import { getCancellationsRemaining } from "@/actions/bookings";
+import { getCancellationsRemaining, getLateChangesRemaining } from "@/actions/bookings";
 import { Card } from "@/components/ui";
 import { StudentBookingRow } from "./booking-row";
 
@@ -14,13 +14,14 @@ export default async function StudentBookingsPage(props: PageProps<"/arts/studen
   const view =
     searchParams.view === "completed" ? "completed" : searchParams.view === "cancelled" ? "cancelled" : "upcoming";
 
-  const [bookings, cancellationsRemaining] = await Promise.all([
+  const [bookings, cancellationsRemaining, lateChangesRemaining] = await Promise.all([
     prisma.booking.findMany({
       where: { studentId: user.id, ...bookingStatusFilter(view) },
       orderBy: { startAt: view === "upcoming" ? "asc" : "desc" },
       include: { professor: true, attachments: true, reviews: true },
     }),
     getCancellationsRemaining(user.id),
+    getLateChangesRemaining(user.id),
   ]);
 
   return (
@@ -52,6 +53,7 @@ export default async function StudentBookingsPage(props: PageProps<"/arts/studen
               isPast={isPastDate(b.endAt)}
               canJoin={isWithinJoinWindow(b.startAt, b.endAt)}
               canCancel={cancellationsRemaining > 0}
+              lateChangesRemaining={lateChangesRemaining}
             />
           ))}
           {bookings.length === 0 && (

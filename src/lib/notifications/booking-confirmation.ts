@@ -8,6 +8,7 @@ import { SITE_CONFIG, sitePath } from "@/lib/site";
 import { getAppUrl } from "@/lib/url";
 import { resolveJoinLink } from "@/lib/daily";
 import { buildIcsCalendar, googleCalendarLink, icsBookingUid } from "@/lib/ics";
+import { STUDENT_CHANGE_CUTOFF_HOURS, LATE_CHANGE_ALLOWANCE_PER_MONTH } from "@/lib/booking-rules";
 
 type BookingWithParties = Booking & { student: User; professor: User };
 
@@ -150,7 +151,12 @@ export async function sendBookingConfirmation(bookings: BookingWithParties[]) {
 export async function sendBookingRescheduledEmail(
   booking: BookingWithParties,
   previousStartAt: Date,
-  opts: { requestedBy: "STUDENT" | "PROFESSOR" | "ADMIN"; requestedByName?: string; reason?: string } = {
+  opts: {
+    requestedBy: "STUDENT" | "PROFESSOR" | "ADMIN";
+    requestedByName?: string;
+    reason?: string;
+    lateChange?: boolean;
+  } = {
     requestedBy: "STUDENT",
   }
 ) {
@@ -174,6 +180,9 @@ export async function sendBookingRescheduledEmail(
   const reasonLine = opts.reason
     ? `<p><strong>Reason given:</strong> ${opts.reason}</p>`
     : "";
+  const lateChangeLine = opts.lateChange
+    ? `<p><strong>Note:</strong> this was a late reschedule — proposed within ${STUDENT_CHANGE_CUTOFF_HOURS} hours of the session, using one of the student's ${LATE_CHANGE_ALLOWANCE_PER_MONTH} monthly exceptions to the usual notice period.</p>`
+    : "";
 
   if (booking.student.isActive) {
     const studentResult = await sendEmail({
@@ -187,6 +196,7 @@ export async function sendBookingRescheduledEmail(
         <strong>${formatWhenFor(previousStartAt, booking.student.timezone)}</strong> to
         <strong>${formatWhenFor(booking.startAt, booking.student.timezone)}</strong>, requested by ${requestedByName}.</p>
         ${reasonLine}
+        ${lateChangeLine}
         ${joinLine}
         ${calendarLine}
         <p>— ${brandName}</p>
@@ -213,6 +223,7 @@ export async function sendBookingRescheduledEmail(
         <strong>${formatWhenFor(previousStartAt, booking.professor.timezone)}</strong> to
         <strong>${formatWhenFor(booking.startAt, booking.professor.timezone)}</strong>, requested by ${requestedByName}.</p>
         ${reasonLine}
+        ${lateChangeLine}
         ${joinLine}
         ${calendarLine}
         <p>— ${brandName}</p>
@@ -237,7 +248,7 @@ export async function sendBookingRescheduledEmail(
  */
 export async function sendRescheduleProposedEmail(
   booking: BookingWithParties,
-  opts: { proposedBy: "STUDENT" | "PROFESSOR"; proposedStartAt: Date; reason: string }
+  opts: { proposedBy: "STUDENT" | "PROFESSOR"; proposedStartAt: Date; reason: string; lateChange?: boolean }
 ) {
   if (!isEmailConfigured) return;
 
@@ -248,6 +259,9 @@ export async function sendRescheduleProposedEmail(
   if (!recipient.isActive) return;
   const appUrl = await getAppUrl();
   const reviewUrl = `${appUrl}${sitePath(recipient.site, recipient.id === booking.studentId ? "/student/bookings" : "/professor/bookings")}`;
+  const lateChangeLine = opts.lateChange
+    ? `<p><strong>Note:</strong> this was proposed within ${STUDENT_CHANGE_CUTOFF_HOURS} hours of the session, using one of the student's ${LATE_CHANGE_ALLOWANCE_PER_MONTH} monthly exceptions to the usual notice period.</p>`
+    : "";
 
   const result = await sendEmail({
     to: recipient.email,
@@ -260,6 +274,7 @@ export async function sendRescheduleProposedEmail(
       <strong>${formatWhenFor(booking.startAt, recipient.timezone)}</strong> to
       <strong>${formatWhenFor(opts.proposedStartAt, recipient.timezone)}</strong>.</p>
       <p><strong>Reason given:</strong> ${opts.reason}</p>
+      ${lateChangeLine}
       <p>The session stays at its current time until you accept or decline.</p>
       <p><a href="${reviewUrl}">Review and respond</a></p>
       <p>— ${brandName}</p>
@@ -307,7 +322,7 @@ export async function sendRescheduleDeclinedEmail(
  */
 export async function sendBookingCancelledEmail(
   booking: BookingWithParties,
-  opts: { cancelledByName: string; reason?: string }
+  opts: { cancelledByName: string; reason?: string; lateChange?: boolean }
 ) {
   if (!isEmailConfigured) return;
 
@@ -316,6 +331,9 @@ export async function sendBookingCancelledEmail(
   const joinLinks = await resolveJoinLinkMap(booking);
   const cancelledByName = opts.cancelledByName;
   const reasonLine = opts.reason ? `<p><strong>Reason given:</strong> ${opts.reason}</p>` : "";
+  const lateChangeLine = opts.lateChange
+    ? `<p><strong>Note:</strong> this was a late cancellation — within ${STUDENT_CHANGE_CUTOFF_HOURS} hours of the session, using one of the student's ${LATE_CHANGE_ALLOWANCE_PER_MONTH} monthly exceptions to the usual notice period.</p>`
+    : "";
 
   if (booking.student.isActive) {
     const whenForStudent = formatWhenFor(booking.startAt, booking.student.timezone);
@@ -329,6 +347,7 @@ export async function sendBookingCancelledEmail(
         <p>Your session with <strong>${booking.professor.name}</strong> on <strong>${whenForStudent}</strong>
         has been cancelled by ${cancelledByName}.</p>
         ${reasonLine}
+        ${lateChangeLine}
         <p>A calendar cancellation is attached — open it to remove the session from your calendar.</p>
         <p>If you have questions about this, please get in touch with us.</p>
         <p>— ${brandName}</p>
@@ -355,6 +374,7 @@ export async function sendBookingCancelledEmail(
         <p>The session with <strong>${booking.student.name}</strong> on <strong>${whenForProfessor}</strong>
         has been cancelled by ${cancelledByName}.</p>
         ${reasonLine}
+        ${lateChangeLine}
         <p>A calendar cancellation is attached — open it to remove the session from your calendar.</p>
         <p>If you have questions about this, please get in touch with us.</p>
         <p>— ${brandName}</p>

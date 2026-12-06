@@ -14,6 +14,7 @@ import {
   MAX_RESCHEDULES_PER_MONTH,
   MAX_CANCELLATIONS_PER_MONTH,
   STUDENT_CHANGE_CUTOFF_HOURS,
+  LATE_CHANGE_ALLOWANCE_PER_MONTH,
   isPastStudentChangeCutoff,
 } from "@/lib/booking-rules";
 import { provisionVideoRoomForBooking, updateDailyRoomExpiry } from "@/lib/daily";
@@ -181,10 +182,13 @@ export async function cancelBooking(_state: CancelBookingState, formData: FormDa
   if (booking.status === "CANCELLED" || booking.status === "COMPLETED") {
     return { message: "This booking can no longer be cancelled." };
   }
+  let isLateChange = false;
   if (session.role === "STUDENT" && isPastStudentChangeCutoff(booking.startAt)) {
-    return {
-      message: `This session starts in less than ${STUDENT_CHANGE_CUTOFF_HOURS} hours and can no longer be cancelled. Please get in touch with us if something's come up.`,
-    };
+    const lateUsed = await monthlyLateChangesUsed(session.userId, new Date());
+    if (lateUsed >= LATE_CHANGE_ALLOWANCE_PER_MONTH) {
+      return { message: lateChangeExhaustedMessage() };
+    }
+    isLateChange = true;
   }
   const cancellationsUsed = await monthlyCancellationsUsed(session.userId, new Date());
   if (cancellationsUsed >= MAX_CANCELLATIONS_PER_MONTH) {
@@ -199,7 +203,7 @@ export async function cancelBooking(_state: CancelBookingState, formData: FormDa
   });
 
   const cancelledByName = session.role === "STUDENT" ? booking.student.name : booking.professor.name;
-  await sendBookingCancelledEmail(booking, { cancelledByName, reason });
+  await sendBookingCancelledEmail(booking, { cancelledByName, reason, lateChange: isLateChange });
 
   await logAudit({
     site: session.site,
@@ -207,7 +211,7 @@ export async function cancelBooking(_state: CancelBookingState, formData: FormDa
     actorId: session.userId,
     targetType: "Booking",
     targetId: bookingId,
-    detail: `Cancelled by ${session.role.toLowerCase()}: ${reason}`,
+    detail: `Cancelled by ${session.role.toLowerCase()}: ${reason}${isLateChange ? ` ${LATE_CHANGE_TAG}` : ""}`,
   });
 
   revalidatePath(sitePath(session.site, "/student/bookings"));
@@ -338,6 +342,7 @@ export async function adminRescheduleBooking(_state: RescheduleFormState, formDa
         rescheduleProposedBy: null,
         rescheduleProposedReason: null,
         rescheduleProposedAt: null,
+        rescheduleProposedLate: false,
       },
       include: { student: true, professor: true },
     });
@@ -467,6 +472,37 @@ export async function getCancellationsRemaining(userId: string): Promise<number>
   return Math.max(0, MAX_CANCELLATIONS_PER_MONTH - used);
 }
 
+/**
+ * For the student bookings page to decide whether to still show the Cancel
+ * and Reschedule controls on a booking that's inside STUDENT_CHANGE_CUTOFF_HOURS
+ * — only relevant once that cutoff would otherwise hide them entirely.
+ */
+export async function getLateChangesRemaining(userId: string): Promise<number> {
+  const used = await monthlyLateChangesUsed(userId, new Date());
+  return Math.max(0, LATE_CHANGE_ALLOWANCE_PER_MONTH - used);
+}
+
+// Appended to a BOOKING_CANCELLED/BOOKING_RESCHEDULE_PROPOSED audit detail
+// string when the action was made inside STUDENT_CHANGE_CUTOFF_HOURS, so
+// monthlyLateChangesUsed can count them the same way every other
+// audit-derived quota here works, without a dedicated counter column.
+const LATE_CHANGE_TAG = "[late change]";
+
+async function monthlyLateChangesUsed(studentId: string, asOf: Date) {
+  return prisma.auditLog.count({
+    where: {
+      actorId: studentId,
+      action: { in: ["BOOKING_CANCELLED", "BOOKING_RESCHEDULE_PROPOSED"] },
+      detail: { contains: LATE_CHANGE_TAG },
+      createdAt: { gte: startOfMonth(asOf), lte: endOfMonth(asOf) },
+    },
+  });
+}
+
+function lateChangeExhaustedMessage(): string {
+  return `This session starts in less than ${STUDENT_CHANGE_CUTOFF_HOURS} hours, and you've already used your ${LATE_CHANGE_ALLOWANCE_PER_MONTH} late change${LATE_CHANGE_ALLOWANCE_PER_MONTH === 1 ? "" : "s"} (cancellations or reschedules, combined) for this calendar month. Please get in touch with us if something's come up.`;
+}
+
 export type RescheduleOptions =
   | { eligible: true; weeks: (CalendarDay | null)[][]; timezone: string; remaining: number; limit: number }
   | { eligible: false; message: string };
@@ -494,10 +530,10 @@ export async function getRescheduleOptions(bookingId: string): Promise<Reschedul
     return { eligible: false, message: "There's already a pending reschedule proposal on this session — resolve it first." };
   }
   if (session.role === "STUDENT" && isPastStudentChangeCutoff(booking.startAt)) {
-    return {
-      eligible: false,
-      message: `This session starts in less than ${STUDENT_CHANGE_CUTOFF_HOURS} hours and can no longer be rescheduled. Please get in touch with us if something's come up.`,
-    };
+    const lateUsed = await monthlyLateChangesUsed(session.userId, new Date());
+    if (lateUsed >= LATE_CHANGE_ALLOWANCE_PER_MONTH) {
+      return { eligible: false, message: lateChangeExhaustedMessage() };
+    }
   }
 
   // The reschedule quota bounds how often either party can shuffle a
@@ -554,10 +590,13 @@ export async function proposeReschedule(_state: RescheduleFormState, formData: F
   if (booking.rescheduleProposedStartAt) {
     return { message: "There's already a pending reschedule proposal on this session." };
   }
+  let isLateChange = false;
   if (session.role === "STUDENT" && isPastStudentChangeCutoff(booking.startAt)) {
-    return {
-      message: `This session starts in less than ${STUDENT_CHANGE_CUTOFF_HOURS} hours and can no longer be rescheduled. Please get in touch with us if something's come up.`,
-    };
+    const lateUsed = await monthlyLateChangesUsed(session.userId, new Date());
+    if (lateUsed >= LATE_CHANGE_ALLOWANCE_PER_MONTH) {
+      return { message: lateChangeExhaustedMessage() };
+    }
+    isLateChange = true;
   }
 
   const used = await monthlyReschedulesUsed(session.userId, session.role as "STUDENT" | "PROFESSOR", new Date());
@@ -578,6 +617,7 @@ export async function proposeReschedule(_state: RescheduleFormState, formData: F
       rescheduleProposedBy: session.role,
       rescheduleProposedReason: reason,
       rescheduleProposedAt: new Date(),
+      rescheduleProposedLate: isLateChange,
     },
     include: { student: true, professor: true },
   });
@@ -586,6 +626,7 @@ export async function proposeReschedule(_state: RescheduleFormState, formData: F
     proposedBy: session.role as "STUDENT" | "PROFESSOR",
     proposedStartAt: match.startAt,
     reason,
+    lateChange: isLateChange,
   });
 
   await logAudit({
@@ -594,7 +635,7 @@ export async function proposeReschedule(_state: RescheduleFormState, formData: F
     actorId: session.userId,
     targetType: "Booking",
     targetId: booking.id,
-    detail: `${booking.startAt.toISOString()} → ${match.startAt.toISOString()} proposed (by ${session.role.toLowerCase()}: ${reason})`,
+    detail: `${booking.startAt.toISOString()} → ${match.startAt.toISOString()} proposed (by ${session.role.toLowerCase()}: ${reason})${isLateChange ? ` ${LATE_CHANGE_TAG}` : ""}`,
   });
 
   revalidatePath(sitePath(session.site, "/student/bookings"));
@@ -642,6 +683,7 @@ export async function acceptRescheduleProposal(bookingId: string): Promise<Resch
   const proposedStartAt = booking.rescheduleProposedStartAt;
   const proposedBy = booking.rescheduleProposedBy;
   const proposedReason = booking.rescheduleProposedReason;
+  const proposedLate = booking.rescheduleProposedLate;
 
   const slots = await getAvailableSlots(booking.professorId);
   const match = slots.find((s) => s.startAt.getTime() === proposedStartAt.getTime());
@@ -653,6 +695,7 @@ export async function acceptRescheduleProposal(bookingId: string): Promise<Resch
         rescheduleProposedBy: null,
         rescheduleProposedReason: null,
         rescheduleProposedAt: null,
+        rescheduleProposedLate: false,
       },
     });
     revalidatePath(sitePath(session.site, "/student/bookings"));
@@ -675,6 +718,7 @@ export async function acceptRescheduleProposal(bookingId: string): Promise<Resch
         rescheduleProposedBy: null,
         rescheduleProposedReason: null,
         rescheduleProposedAt: null,
+        rescheduleProposedLate: false,
       },
       include: { student: true, professor: true },
     });
@@ -696,6 +740,7 @@ export async function acceptRescheduleProposal(bookingId: string): Promise<Resch
   await sendBookingRescheduledEmail(updated, previousStartAt, {
     requestedBy: proposedBy as "STUDENT" | "PROFESSOR",
     reason: proposedReason,
+    lateChange: proposedLate,
   });
 
   await logAudit({
@@ -741,6 +786,7 @@ export async function declineRescheduleProposal(bookingId: string): Promise<Resc
       rescheduleProposedBy: null,
       rescheduleProposedReason: null,
       rescheduleProposedAt: null,
+      rescheduleProposedLate: false,
     },
     include: { student: true, professor: true },
   });

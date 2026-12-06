@@ -462,6 +462,11 @@ model Booking {
   rescheduleProposedBy       Role?
   rescheduleProposedReason   String?
   rescheduleProposedAt       DateTime?
+  // Whether this proposal was made inside STUDENT_CHANGE_CUTOFF_HOURS, using
+  // up one of the student's LATE_CHANGE_ALLOWANCE_PER_MONTH exceptions —
+  // carried through to the eventual "session rescheduled" email on
+  // acceptance, since that's the one announcing the actual move.
+  rescheduleProposedLate     Boolean       @default(false)
   priceCents             Int
   currency               String        @default("usd")
   meetingLink            String?
