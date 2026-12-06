@@ -11,7 +11,7 @@ const AvailabilitySchema = z
   .object({
     mode: z.enum(["recurring", "oneTime"]).default("recurring"),
     periodKey: z.enum(["current", "next"]).default("current"),
-    dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
+    dayOfWeeks: z.array(z.coerce.number().int().min(0).max(6)).default([]),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -23,8 +23,8 @@ const AvailabilitySchema = z
       message: "Session length must be 30, 45, 60, 75, or 90 minutes.",
     }),
   })
-  .refine((data) => (data.mode === "recurring" ? data.dayOfWeek !== undefined : Boolean(data.date)), {
-    message: "Pick a day of week (weekly) or a date (one-time).",
+  .refine((data) => (data.mode === "recurring" ? data.dayOfWeeks.length > 0 : Boolean(data.date)), {
+    message: "Pick at least one day of week (weekly) or a date (one-time).",
   });
 
 // Cooachly Arts classes are fixed at 30 minutes — enforced here (not just in
@@ -42,7 +42,7 @@ export async function addAvailability(formData: FormData) {
   const parsed = AvailabilitySchema.safeParse({
     mode: formData.get("mode") || undefined,
     periodKey: formData.get("periodKey") || undefined,
-    dayOfWeek: formData.get("dayOfWeek") || undefined,
+    dayOfWeeks: formData.getAll("dayOfWeek"),
     date: formData.get("date") || undefined,
     startTime: formData.get("startTime"),
     endTime: formData.get("endTime"),
@@ -51,7 +51,7 @@ export async function addAvailability(formData: FormData) {
   });
 
   if (!parsed.success) return;
-  const { mode, periodKey, dayOfWeek, date, startTime, endTime, timezone } = parsed.data;
+  const { mode, periodKey, dayOfWeeks, date, startTime, endTime, timezone } = parsed.data;
   const sessionLengthMinutes = session.site === "ARTS" ? ARTS_SESSION_LENGTH_MINUTES : parsed.data.sessionLengthMinutes;
   if (startTime >= endTime) return;
 
@@ -65,13 +65,14 @@ export async function addAvailability(formData: FormData) {
   const period = mode === "recurring" ? resolveAvailabilityPeriod(periodKey, user.timezone).period : date ? periodFromDateString(date) : null;
   if (!period || !isAvailabilityPeriodAllowed(period, user.timezone)) return;
 
-  await prisma.availability.create({
-    data: {
+  const days = mode === "recurring" ? dayOfWeeks : [null];
+  await prisma.availability.createMany({
+    data: days.map((dayOfWeek) => ({
       professorId: session.userId,
       // Stored as plain UTC-midnight calendar dates, compared as date
       // strings in getSlotsWithStatus — never treated as an instant, so this
       // isn't affected by `timezone`.
-      dayOfWeek: mode === "recurring" ? (dayOfWeek ?? null) : null,
+      dayOfWeek,
       date: mode === "oneTime" && date ? new Date(`${date}T00:00:00.000Z`) : null,
       startTime,
       endTime,
@@ -79,7 +80,7 @@ export async function addAvailability(formData: FormData) {
       sessionLengthMinutes,
       periodYear: period.year,
       periodMonth: period.month,
-    },
+    })),
   });
 
   revalidatePath(sitePath(session.site, "/professor/availability"));
