@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { recordMonthlyPayment } from "@/actions/payments";
 import { Button, Input, Label, Select } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -35,29 +36,21 @@ export function RecordPaymentForm({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Label htmlFor="pay-student">Student</Label>
-          <Select id="pay-student" name="studentId" required defaultValue="">
-            <option value="" disabled>
-              Select a student
-            </option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect
+            name="studentId"
+            options={students.map((s) => ({ value: s.id, label: s.name }))}
+            defaultSelected={[]}
+            placeholder="Select student(s)"
+          />
         </div>
         <div>
           <Label htmlFor="pay-professor">Professor (subject)</Label>
-          <Select id="pay-professor" name="professorId" required defaultValue="">
-            <option value="" disabled>
-              Select a professor
-            </option>
-            {professors.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} — {p.subject || "Coaching"}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect
+            name="professorId"
+            options={professors.map((p) => ({ value: p.id, label: `${p.name} — ${p.subject || "Coaching"}` }))}
+            defaultSelected={[]}
+            placeholder="Select professor(s)"
+          />
         </div>
         <div>
           <Label htmlFor="pay-type">Package</Label>
@@ -107,6 +100,11 @@ export function RecordPaymentForm({
           but the student is unlocked for booking in every one of those months as they come.
         </p>
       )}
+      <p className="text-xs text-black/50 dark:text-white/50">
+        Selecting more than one professor splits the amount evenly between them (e.g. one student paying a single
+        combined amount across two classes). Selecting more than one student records this same amount — split the
+        same way across the selected professor(s) — for each of them, not divided between the students.
+      </p>
 
       <div>
         <Label htmlFor="pay-notes">Notes (optional)</Label>
