@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { addAvailability } from "@/actions/availability";
 import { Button, Label, Select } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
 import { TIMEZONES } from "@/lib/roles";
 import { formatTime12h } from "@/lib/time-format";
 
@@ -73,13 +74,15 @@ export function AvailabilityForm({
       {mode === "recurring" ? (
         <div>
           <Label htmlFor="dayOfWeek">Day of week</Label>
-          <Select id="dayOfWeek" name="dayOfWeek" defaultValue="1" required>
-            {DAYS.map((d) => (
-              <option key={d.value} value={d.value}>
-                {d.label}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect
+            name="dayOfWeek"
+            options={DAYS.map((d) => ({ value: String(d.value), label: d.label }))}
+            defaultSelected={["1"]}
+            placeholder="Select day(s)"
+          />
+          <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+            Selecting more than one day adds this same window to each of them.
+          </p>
         </div>
       ) : (
         <div>

@@ -12,7 +12,7 @@ const AdminAvailabilitySchema = z
     professorId: z.string().min(1, "Please select a professor."),
     mode: z.enum(["recurring", "oneTime"]).default("recurring"),
     periodKey: z.enum(["current", "next"]).default("current"),
-    dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
+    dayOfWeeks: z.array(z.coerce.number().int().min(0).max(6)).default([]),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -24,8 +24,8 @@ const AdminAvailabilitySchema = z
       message: "Session length must be 30, 45, 60, 75, or 90 minutes.",
     }),
   })
-  .refine((data) => (data.mode === "recurring" ? data.dayOfWeek !== undefined : Boolean(data.date)), {
-    message: "Pick a day of week (weekly) or a date (one-time).",
+  .refine((data) => (data.mode === "recurring" ? data.dayOfWeeks.length > 0 : Boolean(data.date)), {
+    message: "Pick at least one day of week (weekly) or a date (one-time).",
   });
 
 // Mirrors the same enforcement in actions/availability.ts — Arts classes are
@@ -50,7 +50,7 @@ export async function adminAddAvailability(formData: FormData) {
     professorId: formData.get("professorId"),
     mode: formData.get("mode") || undefined,
     periodKey: formData.get("periodKey") || undefined,
-    dayOfWeek: formData.get("dayOfWeek") || undefined,
+    dayOfWeeks: formData.getAll("dayOfWeek"),
     date: formData.get("date") || undefined,
     startTime: formData.get("startTime"),
     endTime: formData.get("endTime"),
@@ -59,7 +59,7 @@ export async function adminAddAvailability(formData: FormData) {
   });
   if (!parsed.success) return;
 
-  const { professorId, mode, periodKey, dayOfWeek, date, startTime, endTime, timezone } = parsed.data;
+  const { professorId, mode, periodKey, dayOfWeeks, date, startTime, endTime, timezone } = parsed.data;
   if (startTime >= endTime) return;
 
   const professor = await prisma.user.findUnique({ where: { id: professorId, role: "PROFESSOR", site: session.site } });
@@ -70,10 +70,11 @@ export async function adminAddAvailability(formData: FormData) {
   const period = mode === "recurring" ? resolveAvailabilityPeriod(periodKey, professor.timezone).period : date ? periodFromDateString(date) : null;
   if (!period || !isAvailabilityPeriodAllowed(period, professor.timezone)) return;
 
-  await prisma.availability.create({
-    data: {
+  const days = mode === "recurring" ? dayOfWeeks : [null];
+  await prisma.availability.createMany({
+    data: days.map((dayOfWeek) => ({
       professorId,
-      dayOfWeek: mode === "recurring" ? (dayOfWeek ?? null) : null,
+      dayOfWeek,
       date: mode === "oneTime" && date ? new Date(`${date}T00:00:00.000Z`) : null,
       startTime,
       endTime,
@@ -81,7 +82,7 @@ export async function adminAddAvailability(formData: FormData) {
       sessionLengthMinutes,
       periodYear: period.year,
       periodMonth: period.month,
-    },
+    })),
   });
 
   revalidatePath(sitePath(session.site, "/admin/availability"));
