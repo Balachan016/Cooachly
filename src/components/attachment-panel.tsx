@@ -25,9 +25,9 @@ export function AttachmentPanel({
 
   return (
     <div className="mt-3 space-y-2 text-sm">
-      <FileList label="Test files" files={testFiles} />
+      <FileList label="Documents" files={testFiles} />
       <FileList label="Answers" files={answerFiles} />
-      {canUploadTest && <UploadForm bookingId={bookingId} kind="TEST" label="Share a test file" />}
+      {canUploadTest && <UploadForm bookingId={bookingId} kind="TEST" label="Share a document" />}
       {canUploadAnswer && <UploadForm bookingId={bookingId} kind="ANSWER" label="Upload your answer" />}
     </div>
   );

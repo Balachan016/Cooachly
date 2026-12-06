@@ -25,8 +25,9 @@ Next.js (App Router), TypeScript, Prisma/PostgreSQL, and Stripe.
 - **Monthly student summaries** — admins can generate a consolidated monthly progress recap per
   student/subject from that month's session summaries, from the Class Logs page.
 - **Admin class log** — admins can browse every past session with its transcript and AI summary.
-- **Test files & answers** — professors and admins can share a test file on a booking; students
-  upload their answer back, both stored via Vercel Blob.
+- **Documents & answers** — professors and admins can share a document on a booking (notifying the
+  student, professor, and admins by WhatsApp or email); students upload their answer back, both
+  stored via Vercel Blob.
 - **Reminders** — automatic WhatsApp, SMS (Twilio), and push reminders 12 hours, 1 hour, and
   5 minutes before each session, sent by a scheduled job hitting `/api/cron/reminders`; email
   (Resend) goes out for the 1-hour and 5-minute ones too, but not the 12-hour one, to cut down on
@@ -187,6 +188,10 @@ Open [http://localhost:3000](http://localhost:3000).
    - **Post-session feedback request** — `TWILIO_FEEDBACK_CONTENT_SID`:
      ```
      Hi {{1}}, thanks for your session with {{2}}! We'd love your feedback — share it here: {{3}}
+     ```
+   - **Document shared** — `TWILIO_DOCUMENT_CONTENT_SID`:
+     ```
+     Hi {{1}}, a document was shared for your session with {{2}}: {{3}}. View it here: {{4}}
      ```
 
    Once Meta approves each one, copy its **Content SID** (starts with `HX...`) into the matching
