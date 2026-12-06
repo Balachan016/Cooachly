@@ -2,7 +2,7 @@ import "server-only";
 import type { Booking, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "./email";
-import { sendWhatsAppDocumentShared } from "./sms";
+import { sendWhatsAppDocumentShared, isDocumentSharedWhatsAppConfigured } from "./sms";
 import { logNotification } from "./log";
 import { SITE_CONFIG } from "@/lib/site";
 
@@ -12,9 +12,11 @@ type BookingWithParties = Booking & { student: User; professor: User };
  * Notifies the student, professor, and every active admin on the site that
  * a document was shared on a booking — everyone except whoever actually
  * uploaded it (they already know). WhatsApp if the recipient has a phone
- * number on file, email otherwise — not both, since the file link is the
- * whole point either way and this is meant to add one notification per
- * person, not double up on it.
+ * number on file AND the "document_upload" Content Template is approved and
+ * configured (TWILIO_DOCUMENT_CONTENT_SID), email otherwise — not both,
+ * since the file link is the whole point either way and this is meant to
+ * add one notification per person, not double up on it. Until the template
+ * is approved, everyone gets email regardless of phone number.
  */
 export async function sendDocumentSharedNotification(
   booking: BookingWithParties,
@@ -43,7 +45,7 @@ async function notifyOne(
   const brandName = SITE_CONFIG[person.site].brandName;
   const body = `Hi ${person.name}, a document was shared for your ${brandName} session with ${peerLabel}: "${opts.fileName}". View it here: ${opts.fileUrl}`;
 
-  if (person.phone) {
+  if (person.phone && isDocumentSharedWhatsAppConfigured) {
     const result = await sendWhatsAppDocumentShared({
       to: person.phone,
       body,

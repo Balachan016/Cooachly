@@ -93,6 +93,13 @@ export const whatsAppConfigStatus = {
   documentTemplateSid: documentSharedContentSid ?? null,
 };
 
+// Free-form WhatsApp only works in Twilio's sandbox and fails with error
+// 21654 in production, so until the "document_upload" Content Template is
+// approved and its SID is set, document-share notifications should go by
+// email instead of silently failing over WhatsApp — see
+// sendDocumentSharedNotification.
+export const isDocumentSharedWhatsAppConfigured = Boolean(isWhatsAppConfigured && documentSharedContentSid);
+
 export const smsConfigStatus = {
   us: {
     configured: Boolean(accountSid && authToken && process.env.TWILIO_SMS_FROM_US),
