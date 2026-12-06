@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
 import { uploadFile, isBlobConfigured } from "@/lib/blob";
+import { sendDocumentSharedNotification } from "@/lib/notifications/document-shared";
 import { sitePath } from "@/lib/site";
 import type { AttachmentKind } from "@prisma/client";
 
@@ -19,13 +20,13 @@ export async function uploadAttachment(
 ): Promise<AttachmentFormState> {
   const session = await requireRole("ADMIN", "PROFESSOR", "STUDENT");
 
-  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { professor: true } });
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { student: true, professor: true } });
   if (!booking || booking.professor.site !== session.site) return { message: "Booking not found." };
 
   if (kind === "TEST") {
     const allowed =
       session.role === "ADMIN" || (session.role === "PROFESSOR" && booking.professorId === session.userId);
-    if (!allowed) return { message: "Only the professor or an admin can share a test file here." };
+    if (!allowed) return { message: "Only the professor or an admin can share a document here." };
   } else {
     const allowed = session.role === "STUDENT" && booking.studentId === session.userId;
     if (!allowed) return { message: "Only the student on this booking can upload an answer here." };
@@ -55,6 +56,13 @@ export async function uploadAttachment(
       fileUrl: uploaded.url,
     },
   });
+
+  // Only for a shared document (not the student's own answer upload) —
+  // notifies the student, professor, and every active admin except
+  // whoever just uploaded it, since they already know.
+  if (kind === "TEST") {
+    await sendDocumentSharedNotification(booking, { fileName: file.name, fileUrl: uploaded.url, uploadedById: session.userId });
+  }
 
   revalidatePath(sitePath(session.site, "/student/bookings"));
   revalidatePath(sitePath(session.site, "/professor/bookings"));

@@ -10,6 +10,7 @@ const reminderContentSid = process.env.TWILIO_REMINDER_CONTENT_SID;
 const inviteContentSid = process.env.TWILIO_INVITE_CONTENT_SID;
 const demoContentSid = process.env.TWILIO_DEMO_CONTENT_SID;
 const feedbackContentSid = process.env.TWILIO_FEEDBACK_CONTENT_SID;
+const documentSharedContentSid = process.env.TWILIO_DOCUMENT_CONTENT_SID;
 
 /**
  * Plain SMS needs a *locally-registered* sender number per destination
@@ -89,6 +90,7 @@ export const whatsAppConfigStatus = {
   inviteTemplateSid: inviteContentSid ?? null,
   demoTemplateSid: demoContentSid ?? null,
   feedbackTemplateSid: feedbackContentSid ?? null,
+  documentTemplateSid: documentSharedContentSid ?? null,
 };
 
 export const smsConfigStatus = {
@@ -369,4 +371,34 @@ export async function sendWhatsAppFeedbackRequest(opts: {
     : createMessage(opts.to, { body: opts.body });
 
   return Promise.all([whatsapp, sendSms(opts.to, opts.body)]);
+}
+
+/**
+ * A document (test file, reference material, etc.) was shared on a booking
+ * — sent to whichever of student/professor/admin has a phone number on
+ * file; see sendDocumentSharedNotification in document-shared.ts, which
+ * falls back to email for anyone who doesn't. Same 24h-window template
+ * requirement as sendWhatsAppReminder above: set TWILIO_DOCUMENT_CONTENT_SID
+ * once a template is approved; until then this falls back to a free-form
+ * body, which only works on the sandbox. No SMS leg here — unlike the
+ * reminder/feedback senders above, a missed WhatsApp send just falls back
+ * to email instead of also trying SMS, since the file link itself is the
+ * whole point and SMS can't carry anything richer than plain text either way.
+ */
+export async function sendWhatsAppDocumentShared(opts: {
+  to: string;
+  body: string;
+  variables: { recipientName: string; peerName: string; fileName: string; fileUrl: string };
+}): Promise<WhatsAppSendResult> {
+  return documentSharedContentSid
+    ? createMessage(opts.to, {
+        contentSid: documentSharedContentSid,
+        contentVariables: JSON.stringify({
+          "1": opts.variables.recipientName,
+          "2": opts.variables.peerName,
+          "3": opts.variables.fileName,
+          "4": opts.variables.fileUrl,
+        }),
+      })
+    : createMessage(opts.to, { body: opts.body });
 }
