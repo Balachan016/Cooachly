@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { recordProfessorPayout } from "@/actions/payments";
 import { Button, Input, Label, Select } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -28,16 +29,12 @@ export function PayoutForm({ professors }: { professors: { id: string; name: str
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Label htmlFor="payout-professor">Professor</Label>
-          <Select id="payout-professor" name="professorId" required defaultValue="">
-            <option value="" disabled>
-              Select a professor
-            </option>
-            {professors.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect
+            name="professorId"
+            options={professors.map((p) => ({ value: p.id, label: p.name }))}
+            defaultSelected={[]}
+            placeholder="Select professor(s)"
+          />
         </div>
         <div>
           <Label htmlFor="payout-month">For month</Label>
@@ -68,6 +65,9 @@ export function PayoutForm({ professors }: { professors: { id: string; name: str
           <Input id="payout-notes" name="notes" placeholder="e.g. 32 classes" />
         </div>
       </div>
+      <p className="text-xs text-black/50 dark:text-white/50">
+        Selecting more than one professor records this same amount to each of them (not split between them).
+      </p>
       <input type="hidden" name="currency" value="inr" />
       <Button type="submit" disabled={pending}>
         {pending ? "Recording…" : "Record payout"}

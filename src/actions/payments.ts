@@ -11,8 +11,8 @@ import { sitePath } from "@/lib/site";
 export type PaymentsActionState = { message?: string; success?: true } | undefined;
 
 const RecordPaymentSchema = z.object({
-  studentId: z.string().min(1, "Please select a student."),
-  professorId: z.string().min(1, "Please select a professor."),
+  studentIds: z.array(z.string().min(1)).min(1, "Please select at least one student."),
+  professorIds: z.array(z.string().min(1)).min(1, "Please select at least one professor."),
   paymentType: z.enum(["monthly", "yearly"]).default("monthly"),
   forMonth: z.coerce.number().int().min(1).max(12),
   forYear: z.coerce.number().int().min(2020).max(2100),
@@ -37,26 +37,39 @@ function yearOfPeriods(forYear: number, forMonth: number): { year: number; month
 }
 
 /**
- * Admin/superadmin, Cooachly only: records a package payment for a
- * student+professor pairing, covering either the one chosen month or, for a
- * yearly package, the 12 consecutive months starting at the chosen month —
- * each gets its own MonthlyPayment row (an even share of the total amount),
- * so the existing month-by-month slot-access check, quota tracking, and
- * cash-basis P&L (which all key off MonthlyPayment) need no special case for
- * "yearly" at all: the whole year's revenue is still recognized in the
- * month the money actually came in, since every row shares the same
- * `paidAt`. Upserts the StudentEnrollment row first (creating it with the
- * given quota, or updating the quota if one was provided) so a payment
- * always has an enrollment to sit under; recording the same month twice
- * just corrects the earlier entry instead of creating a duplicate.
+ * Admin/superadmin, Cooachly only: records a package payment across every
+ * selected student/professor pairing, covering either the one chosen month
+ * or, for a yearly package, the 12 consecutive months starting at the chosen
+ * month — each (student, professor, period) combo gets its own
+ * MonthlyPayment row, so the existing month-by-month slot-access check,
+ * quota tracking, and cash-basis P&L (which all key off MonthlyPayment) need
+ * no special case for "yearly" at all: the whole year's revenue is still
+ * recognized in the month the money actually came in, since every row shares
+ * the same `paidAt`.
+ *
+ * The one entered `amount` is a single combined payment, split evenly
+ * (cents-accurate — any leftover cent goes to the first cell) across every
+ * (professor × period) cell — covers one student paying one lump sum across
+ * several professors/classes (e.g. Math + Science) as well as a yearly
+ * package across months, compounded if both apply. That same split is
+ * applied independently to *each* selected student (every student is
+ * assumed to have paid this same total, not a share of one shared pool) —
+ * for bulk-logging several students who all paid the same combined amount
+ * across the same set of professors.
+ *
+ * Upserts a StudentEnrollment row per (student, professor) pair first
+ * (creating it with the given quota, or updating the quota if one was
+ * provided) so a payment always has an enrollment to sit under; recording
+ * the same month twice just corrects the earlier entry instead of creating
+ * a duplicate.
  */
 export async function recordMonthlyPayment(_state: PaymentsActionState, formData: FormData): Promise<PaymentsActionState> {
   const session = await requireRole("ADMIN", "SUPERADMIN");
   if (session.site !== "COOACHLY") return { message: "Payments aren't used on this site." };
 
   const parsed = RecordPaymentSchema.safeParse({
-    studentId: formData.get("studentId"),
-    professorId: formData.get("professorId"),
+    studentIds: formData.getAll("studentId").map(String).filter(Boolean),
+    professorIds: formData.getAll("professorId").map(String).filter(Boolean),
     paymentType: formData.get("paymentType") || undefined,
     forMonth: formData.get("forMonth"),
     forYear: formData.get("forYear"),
@@ -68,70 +81,102 @@ export async function recordMonthlyPayment(_state: PaymentsActionState, formData
   });
   if (!parsed.success) return { message: parsed.error.issues[0]?.message ?? "Please fill in the payment details." };
 
-  const { studentId, professorId, paymentType, forMonth, forYear, amountCents, currency, paidAt, monthlyClassQuota, notes } = parsed.data;
+  const { studentIds, professorIds, paymentType, forMonth, forYear, amountCents, currency, paidAt, monthlyClassQuota, notes } = parsed.data;
 
-  const [student, professor] = await Promise.all([
-    prisma.user.findUnique({ where: { id: studentId, role: "STUDENT", site: session.site } }),
-    prisma.user.findUnique({ where: { id: professorId, role: "PROFESSOR", site: session.site } }),
+  const [students, professors] = await Promise.all([
+    prisma.user.findMany({ where: { id: { in: studentIds }, role: "STUDENT", site: session.site } }),
+    prisma.user.findMany({ where: { id: { in: professorIds }, role: "PROFESSOR", site: session.site } }),
   ]);
-  if (!student) return { message: "Selected student not found." };
-  if (!professor) return { message: "Selected professor not found." };
+  if (students.length !== studentIds.length) return { message: "One or more selected students weren't found." };
+  if (professors.length !== professorIds.length) return { message: "One or more selected professors weren't found." };
 
   const periods = paymentType === "yearly" ? yearOfPeriods(forYear, forMonth) : [{ year: forYear, month: forMonth }];
-  // Split evenly across every covered month, cents-accurate — any leftover
-  // cent from the division goes to the first month so nothing is lost.
-  const baseShare = Math.floor(amountCents / periods.length);
-  const remainder = amountCents - baseShare * periods.length;
+  const cells = periods.flatMap((period) => professorIds.map((professorId) => ({ period, professorId })));
+  // Split evenly across every (professor × period) cell, cents-accurate —
+  // any leftover cent from the division goes to the first cell so nothing
+  // is lost. Applied fresh for each student below, not shared across them.
+  const baseShare = Math.floor(amountCents / cells.length);
+  const remainder = amountCents - baseShare * cells.length;
   const paidAtDate = new Date(`${paidAt}T00:00:00.000Z`);
   const rangeLabel =
     paymentType === "yearly"
       ? `${MONTH_NAMES[periods[0].month - 1]} ${periods[0].year} – ${MONTH_NAMES[periods[11].month - 1]} ${periods[11].year}`
       : `${MONTH_NAMES[forMonth - 1]} ${forYear}`;
   const yearlyNote = paymentType === "yearly" ? `Yearly package covering ${rangeLabel}.` : null;
-  const combinedNotes = [yearlyNote, notes || null].filter(Boolean).join(" ") || null;
+  const splitNote = cells.length > 1 ? `Combined payment split across ${professorIds.length} professor(s).` : null;
+  const combinedNotes = [yearlyNote, splitNote, notes || null].filter(Boolean).join(" ") || null;
 
-  await prisma.$transaction([
-    prisma.studentEnrollment.upsert({
-      where: { studentId_professorId: { studentId, professorId } },
-      create: { studentId, professorId, monthlyClassQuota: monthlyClassQuota ?? 8 },
-      update: monthlyClassQuota ? { monthlyClassQuota } : {},
-    }),
-    ...periods.map((period, i) =>
-      prisma.monthlyPayment.upsert({
-        where: { studentId_professorId_periodYear_periodMonth: { studentId, professorId, periodYear: period.year, periodMonth: period.month } },
-        create: {
-          studentId,
-          professorId,
-          periodYear: period.year,
-          periodMonth: period.month,
-          amountCents: baseShare + (i === 0 ? remainder : 0),
-          currency: currency.toLowerCase(),
-          paidAt: paidAtDate,
-          notes: combinedNotes,
-          recordedById: session.userId,
-        },
-        update: {
-          amountCents: baseShare + (i === 0 ? remainder : 0),
-          currency: currency.toLowerCase(),
-          paidAt: paidAtDate,
-          notes: combinedNotes,
-          recordedById: session.userId,
-        },
-      })
-    ),
-  ]);
+  const professorById = new Map(professors.map((p) => [p.id, p]));
+  const studentById = new Map(students.map((s) => [s.id, s]));
+
+  const ops: Prisma.PrismaPromise<unknown>[] = [];
+  for (const studentId of studentIds) {
+    for (const professorId of professorIds) {
+      ops.push(
+        prisma.studentEnrollment.upsert({
+          where: { studentId_professorId: { studentId, professorId } },
+          create: { studentId, professorId, monthlyClassQuota: monthlyClassQuota ?? 8 },
+          update: monthlyClassQuota ? { monthlyClassQuota } : {},
+        })
+      );
+    }
+    cells.forEach((cell, i) => {
+      const share = baseShare + (i === 0 ? remainder : 0);
+      ops.push(
+        prisma.monthlyPayment.upsert({
+          where: {
+            studentId_professorId_periodYear_periodMonth: {
+              studentId,
+              professorId: cell.professorId,
+              periodYear: cell.period.year,
+              periodMonth: cell.period.month,
+            },
+          },
+          create: {
+            studentId,
+            professorId: cell.professorId,
+            periodYear: cell.period.year,
+            periodMonth: cell.period.month,
+            amountCents: share,
+            currency: currency.toLowerCase(),
+            paidAt: paidAtDate,
+            notes: combinedNotes,
+            recordedById: session.userId,
+          },
+          update: {
+            amountCents: share,
+            currency: currency.toLowerCase(),
+            paidAt: paidAtDate,
+            notes: combinedNotes,
+            recordedById: session.userId,
+          },
+        })
+      );
+    });
+  }
+
+  await prisma.$transaction(ops);
+
+  const studentNames = studentIds.map((id) => studentById.get(id)?.name).filter(Boolean).join(", ");
+  const professorNames = professorIds.map((id) => professorById.get(id)?.name).filter(Boolean).join(", ");
 
   await logAudit({
     site: session.site,
     action: "MONTHLY_PAYMENT_RECORDED",
     actorId: session.userId,
     targetType: "User",
-    targetId: studentId,
-    detail: `${student.name} paid ${professor.name} for ${rangeLabel}: ${amountCents / 100} ${currency.toUpperCase()}`,
+    targetId: studentIds[0],
+    detail: `${studentNames} paid ${professorNames} for ${rangeLabel}: ${amountCents / 100} ${currency.toUpperCase()}`,
   });
 
   revalidatePath(sitePath(session.site, "/admin/payments"));
-  return { message: `Recorded ${student.name}'s payment to ${professor.name} for ${rangeLabel}.`, success: true };
+  return {
+    message:
+      studentIds.length === 1 && professorIds.length === 1
+        ? `Recorded ${studentNames}'s payment to ${professorNames} for ${rangeLabel}.`
+        : `Recorded ${studentIds.length} student(s) × ${professorIds.length} professor(s) for ${rangeLabel}.`,
+    success: true,
+  };
 }
 
 export async function setSlotViewOverride(studentId: string, professorId: string, override: boolean) {
@@ -257,7 +302,7 @@ export async function deleteMonthlyPayment(paymentId: string): Promise<{ message
 }
 
 const PayoutSchema = z.object({
-  professorId: z.string().min(1, "Please select a professor."),
+  professorIds: z.array(z.string().min(1)).min(1, "Please select at least one professor."),
   amountCents: z.coerce.number().int().positive("Amount must be greater than zero."),
   currency: z.string().trim().min(1).default("inr"),
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Please pick a payout date."),
@@ -266,12 +311,19 @@ const PayoutSchema = z.object({
   notes: z.string().trim().optional(),
 });
 
+/**
+ * Records the same payout amount to every selected professor for the chosen
+ * month — unlike recordMonthlyPayment, there's no split across recipients:
+ * each professor is paid the full entered amount (the common case being "I
+ * paid these N professors ₹X each this month"), one ProfessorPayout row per
+ * professor.
+ */
 export async function recordProfessorPayout(_state: PaymentsActionState, formData: FormData): Promise<PaymentsActionState> {
   const session = await requireRole("ADMIN", "SUPERADMIN");
   if (session.site !== "COOACHLY") return { message: "Payouts aren't used on this site." };
 
   const parsed = PayoutSchema.safeParse({
-    professorId: formData.get("professorId"),
+    professorIds: formData.getAll("professorId").map(String).filter(Boolean),
     amountCents: Math.round(Number(formData.get("amount") || 0) * 100),
     currency: formData.get("currency") || "inr",
     paidAt: formData.get("paidAt"),
@@ -281,35 +333,43 @@ export async function recordProfessorPayout(_state: PaymentsActionState, formDat
   });
   if (!parsed.success) return { message: parsed.error.issues[0]?.message ?? "Please fill in the payout details." };
 
-  const { professorId, amountCents, currency, paidAt, periodYear, periodMonth, notes } = parsed.data;
+  const { professorIds, amountCents, currency, paidAt, periodYear, periodMonth, notes } = parsed.data;
 
-  const professor = await prisma.user.findUnique({ where: { id: professorId, role: "PROFESSOR", site: session.site } });
-  if (!professor) return { message: "Selected professor not found." };
+  const professors = await prisma.user.findMany({ where: { id: { in: professorIds }, role: "PROFESSOR", site: session.site } });
+  if (professors.length !== professorIds.length) return { message: "One or more selected professors weren't found." };
 
-  await prisma.professorPayout.create({
-    data: {
+  const paidAtDate = new Date(`${paidAt}T00:00:00.000Z`);
+  await prisma.professorPayout.createMany({
+    data: professorIds.map((professorId) => ({
       professorId,
       periodYear,
       periodMonth,
       amountCents,
       currency: currency.toLowerCase(),
-      paidAt: new Date(`${paidAt}T00:00:00.000Z`),
+      paidAt: paidAtDate,
       notes: notes || null,
       recordedById: session.userId,
-    },
+    })),
   });
 
+  const professorNames = professors.map((p) => p.name).join(", ");
   await logAudit({
     site: session.site,
     action: "PROFESSOR_PAYOUT_RECORDED",
     actorId: session.userId,
     targetType: "User",
-    targetId: professorId,
-    detail: `Paid ${professor.name} ${amountCents / 100} ${currency.toUpperCase()} for ${periodMonth}/${periodYear}`,
+    targetId: professorIds[0],
+    detail: `Paid ${professorNames} ${amountCents / 100} ${currency.toUpperCase()} each for ${periodMonth}/${periodYear}`,
   });
 
   revalidatePath(sitePath(session.site, "/admin/payouts"));
-  return { message: `Recorded payout to ${professor.name} for ${periodMonth}/${periodYear}.`, success: true };
+  return {
+    message:
+      professorIds.length === 1
+        ? `Recorded payout to ${professorNames} for ${periodMonth}/${periodYear}.`
+        : `Recorded payouts to ${professorIds.length} professors for ${periodMonth}/${periodYear}.`,
+    success: true,
+  };
 }
 
 /** Superadmin-only: corrects an existing payout row in place. */
@@ -319,7 +379,7 @@ export async function updateProfessorPayout(payoutId: string, _state: PaymentsAc
   const existing = await prisma.professorPayout.findUnique({ where: { id: payoutId }, include: { professor: true } });
   if (!existing) return { message: "Payout not found." };
 
-  const parsed = PayoutSchema.omit({ professorId: true }).safeParse({
+  const parsed = PayoutSchema.omit({ professorIds: true }).safeParse({
     amountCents: Math.round(Number(formData.get("amount") || 0) * 100),
     currency: formData.get("currency") || "inr",
     paidAt: formData.get("paidAt"),

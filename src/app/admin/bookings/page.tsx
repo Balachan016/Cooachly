@@ -16,6 +16,7 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
   const studentIds = paramList(searchParams.student);
+  const professorIds = paramList(searchParams.professor);
   const date = typeof searchParams.date === "string" ? searchParams.date : "";
   const view =
     searchParams.view === "completed"
@@ -30,11 +31,12 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
     professor: { site: session.site },
     ...bookingStatusFilter(view),
     ...(studentIds.length > 0 ? { studentId: { in: studentIds } } : {}),
+    ...(professorIds.length > 0 ? { professorId: { in: professorIds } } : {}),
     ...(date ? { startAt: { gte: new Date(`${date}T00:00:00.000Z`), lt: new Date(`${date}T23:59:59.999Z`) } } : {}),
   };
 
   const now = new Date();
-  const [bookings, liveBookings, filterStudents, studentProfessorPairs, allStudents, allProfessors] = await Promise.all([
+  const [bookings, liveBookings, filterStudents, filterProfessors, studentProfessorPairs, allStudents, allProfessors] = await Promise.all([
     prisma.booking.findMany({
       where,
       // "reschedules" isn't ordered by session time — it's ordered by
@@ -65,6 +67,11 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
     }),
     prisma.user.findMany({
       where: { role: "STUDENT", site: session.site, bookingsAsStudent: { some: {} } },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.user.findMany({
+      where: { role: "PROFESSOR", site: session.site, bookingsAsProfessor: { some: {} } },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
@@ -99,10 +106,11 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
     return { value: s.id, label: professorNames.length > 0 ? `${s.name} (${professorNames.join(", ")})` : s.name };
   });
 
-  const hasFilters = Boolean(studentIds.length > 0 || date);
+  const hasFilters = Boolean(studentIds.length > 0 || professorIds.length > 0 || date);
   const tabQuery = (tabView: "upcoming" | "completed" | "cancelled" | "reschedules") => {
     const params = new URLSearchParams();
     appendParamList(params, "student", studentIds);
+    appendParamList(params, "professor", professorIds);
     if (date) params.set("date", date);
     if (tabView !== "upcoming") params.set("view", tabView);
     const qs = params.toString();
@@ -111,6 +119,7 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
   const exportHref = (() => {
     const params = new URLSearchParams();
     appendParamList(params, "student", studentIds);
+    appendParamList(params, "professor", professorIds);
     if (date) params.set("date", date);
     if (view !== "upcoming") params.set("view", view);
     const qs = params.toString();
@@ -229,6 +238,17 @@ export default async function AdminBookingsPage(props: PageProps<"/admin/booking
             Student
           </label>
           <CheckboxMultiSelect name="student" options={studentOptions} defaultSelected={studentIds} placeholder="All students" />
+        </div>
+        <div className="w-56">
+          <label htmlFor="professor" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
+            Professor
+          </label>
+          <CheckboxMultiSelect
+            name="professor"
+            options={filterProfessors.map((p) => ({ value: p.id, label: p.name }))}
+            defaultSelected={professorIds}
+            placeholder="All professors"
+          />
         </div>
         <div className="w-44">
           <label htmlFor="date" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
