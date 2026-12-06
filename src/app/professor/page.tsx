@@ -3,7 +3,9 @@ import { getCurrentUser } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { isStripeConfigured } from "@/lib/stripe";
 import { sitePath } from "@/lib/site";
-import { Badge, Button, Card, Select } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import { PersonOverviewCalendar } from "@/components/person-overview-calendar";
 import { buildPersonMonthOverview } from "@/lib/person-overview-calendar";
 import { QuotaWidget } from "@/components/quota-widget";
@@ -21,12 +23,14 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
   const searchParams = await props.searchParams;
   const monthParam = typeof searchParams.month === "string" ? searchParams.month : undefined;
   const selectedMonth = parseMonthParam(monthParam, currentYearMonth(user.timezone));
-  const statusFilter = searchParams.status === "booked" || searchParams.status === "available" ? searchParams.status : undefined;
-  const overviewHref = (overrides: { month?: string; status?: string }) => {
+  const statusFilters = paramList(searchParams.status).filter(
+    (s): s is "booked" | "available" => s === "booked" || s === "available"
+  );
+  const overviewHref = (overrides: { month?: string; status?: string[] }) => {
     const params = new URLSearchParams();
     params.set("month", overrides.month ?? monthParamValue(selectedMonth));
-    const status = overrides.status ?? statusFilter ?? "";
-    if (status) params.set("status", status);
+    const statuses = overrides.status ?? statusFilters;
+    for (const s of statuses) params.append("status", s);
     return `?${params.toString()}`;
   };
 
@@ -49,7 +53,7 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
       userId: user.id,
       viewerTimezone: user.timezone,
       reference: monthReferenceDate(selectedMonth),
-      status: statusFilter,
+      statuses: statusFilters,
     }),
     getProfessorQuotaProgress(user.id, user.timezone),
   ]);
@@ -105,17 +109,21 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
             <label htmlFor="status" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
               Status
             </label>
-            <Select id="status" name="status" defaultValue={statusFilter ?? ""}>
-              <option value="">Booked &amp; open</option>
-              <option value="booked">Booked only</option>
-              <option value="available">Open only</option>
-            </Select>
+            <CheckboxMultiSelect
+              name="status"
+              options={[
+                { value: "booked", label: "Booked" },
+                { value: "available", label: "Open" },
+              ]}
+              defaultSelected={statusFilters}
+              placeholder="Booked & open"
+            />
           </div>
           <button type="submit" className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
             Filter
           </button>
-          {statusFilter && (
-            <a href={overviewHref({ status: "" })} className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
+          {statusFilters.length > 0 && (
+            <a href={overviewHref({ status: [] })} className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
               Clear filters
             </a>
           )}

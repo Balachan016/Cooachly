@@ -4,21 +4,22 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { Badge, Card } from "@/components/ui";
-import { AutoSubmitSelect } from "@/components/auto-submit-select";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import { curriculumOptionsForSite } from "@/lib/curricula";
 import { getProfessorRatingSummaries } from "@/lib/reviews";
 
 export default async function BrowseProfessorsPage(props: PageProps<"/arts/student/professors">) {
   const session = await requireRole("STUDENT");
   const searchParams = await props.searchParams;
-  const curriculum = typeof searchParams.curriculum === "string" ? searchParams.curriculum : "";
+  const curricula = paramList(searchParams.curriculum);
   const curriculumOptions = curriculumOptionsForSite(session.site);
 
   const where: Prisma.UserWhereInput = {
     role: "PROFESSOR",
     isActive: true,
     site: session.site,
-    ...(curriculum ? { professorProfile: { curricula: { has: curriculum } } } : {}),
+    ...(curricula.length > 0 ? { professorProfile: { curricula: { hasSome: curricula } } } : {}),
   };
 
   const professors = await prisma.user.findMany({
@@ -33,15 +34,18 @@ export default async function BrowseProfessorsPage(props: PageProps<"/arts/stude
       <h1 className="text-2xl font-semibold">Find a guru</h1>
       <p className="mt-1 text-sm text-black/60 dark:text-white/60">Browse gurus and book a class.</p>
 
-      <form method="get" className="mt-4 max-w-xs">
-        <AutoSubmitSelect name="curriculum" defaultValue={curriculum}>
-          <option value="">All curricula</option>
-          {curriculumOptions.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </AutoSubmitSelect>
+      <form method="get" className="mt-4 flex max-w-xs items-end gap-3">
+        <div className="flex-1">
+          <CheckboxMultiSelect
+            name="curriculum"
+            options={curriculumOptions.map((option) => ({ value: option, label: option }))}
+            defaultSelected={curricula}
+            placeholder="All curricula"
+          />
+        </div>
+        <button type="submit" className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+          Filter
+        </button>
       </form>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

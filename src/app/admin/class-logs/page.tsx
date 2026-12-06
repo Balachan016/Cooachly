@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
-import { Card, Select } from "@/components/ui";
+import { Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import { ClassLogRow } from "./class-log-row";
 import { GeneratePeriodSummaryForm } from "./generate-period-summary-form";
 import { GenerateForPairButton } from "./generate-for-pair-button";
@@ -12,8 +14,8 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
   const tab = searchParams.tab === "summaries" ? "summaries" : "sessions";
-  const studentId = typeof searchParams.student === "string" ? searchParams.student : "";
-  const subject = typeof searchParams.subject === "string" ? searchParams.subject : "";
+  const studentIds = paramList(searchParams.student);
+  const subjectFilters = paramList(searchParams.subject);
 
   const [bookings, monthlySummaries, students, subjectRows] = await Promise.all([
     tab === "sessions"
@@ -31,8 +33,8 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
     prisma.monthlySummary.findMany({
       where: {
         professor: { site: session.site },
-        ...(studentId ? { studentId } : {}),
-        ...(subject ? { subject: { equals: subject, mode: "insensitive" } } : {}),
+        ...(studentIds.length > 0 ? { studentId: { in: studentIds } } : {}),
+        ...(subjectFilters.length > 0 ? { subject: { in: subjectFilters, mode: "insensitive" } } : {}),
       },
       orderBy: { periodStart: "desc" },
       take: 50,
@@ -52,8 +54,12 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
   ]);
 
   const subjects = subjectRows.map((r) => r.subject);
-  const selectedStudent = studentId ? students.find((s) => s.id === studentId) : undefined;
-  const hasFilters = Boolean(studentId || subject);
+  // The generate-for-pair action only makes sense for one student/subject at
+  // a time, so it stays hidden unless the filters narrow to exactly one of
+  // each — picking several still narrows the list below, just without this.
+  const selectedStudent = studentIds.length === 1 ? students.find((s) => s.id === studentIds[0]) : undefined;
+  const selectedSubject = subjectFilters.length === 1 ? subjectFilters[0] : undefined;
+  const hasFilters = Boolean(studentIds.length > 0 || subjectFilters.length > 0);
 
   const tabHref = (nextTab: "sessions" | "summaries") =>
     nextTab === "sessions" ? sitePath(session.site, "/admin/class-logs") : `${sitePath(session.site, "/admin/class-logs")}?tab=summaries`;
@@ -98,27 +104,23 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
               <label htmlFor="student" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
                 Student
               </label>
-              <Select id="student" name="student" defaultValue={studentId}>
-                <option value="">All students</option>
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
+              <CheckboxMultiSelect
+                name="student"
+                options={students.map((s) => ({ value: s.id, label: s.name }))}
+                defaultSelected={studentIds}
+                placeholder="All students"
+              />
             </div>
             <div className="w-56">
               <label htmlFor="subject" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
                 Subject
               </label>
-              <Select id="subject" name="subject" defaultValue={subject}>
-                <option value="">All subjects</option>
-                {subjects.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </Select>
+              <CheckboxMultiSelect
+                name="subject"
+                options={subjects.map((s) => ({ value: s, label: s }))}
+                defaultSelected={subjectFilters}
+                placeholder="All subjects"
+              />
             </div>
             <button type="submit" className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
               Filter
@@ -133,9 +135,9 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
             )}
           </form>
 
-          {selectedStudent && subject && (
+          {selectedStudent && selectedSubject && (
             <div className="mt-4 border-t border-black/10 pt-4 dark:border-white/10">
-              <GenerateForPairButton studentId={selectedStudent.id} subject={subject} />
+              <GenerateForPairButton studentId={selectedStudent.id} subject={selectedSubject} />
             </div>
           )}
 
@@ -160,7 +162,7 @@ export default async function ClassLogsPage(props: PageProps<"/admin/class-logs"
           ) : (
             hasFilters && (
               <p className="mt-4 border-t border-black/10 pt-4 text-sm text-black/50 dark:border-white/10 dark:text-white/50">
-                No summary found for this filter yet{selectedStudent && subject ? " — generate one above." : "."}
+                No summary found for this filter yet{selectedStudent && selectedSubject ? " — generate one above." : "."}
               </p>
             )
           )}

@@ -18,9 +18,9 @@ export type OverviewDay = { dateKey: string; dayNumber: number; entries: Overvie
 export type OverviewMonth = { monthLabel: string; weeks: (OverviewDay | null)[][] };
 
 export type OverviewFilters = {
-  professorId?: string;
-  studentId?: string;
-  status?: "booked" | "available";
+  professorIds?: string[];
+  studentIds?: string[];
+  statuses?: ("booked" | "available")[];
 };
 
 function dateKeyInZone(date: Date, timezone: string): string {
@@ -133,9 +133,9 @@ export async function buildAdminMonthOverview(
 
   const allEntries = [...bookedEntries, ...availableEntries].filter(
     (entry) =>
-      (!filters.professorId || entry.professorId === filters.professorId) &&
-      (!filters.studentId || entry.studentId === filters.studentId) &&
-      (!filters.status || entry.status === filters.status)
+      (!filters.professorIds?.length || filters.professorIds.includes(entry.professorId)) &&
+      (!filters.studentIds?.length || (entry.studentId && filters.studentIds.includes(entry.studentId))) &&
+      (!filters.statuses?.length || filters.statuses.includes(entry.status))
   );
 
   const entriesByDate = new Map<string, OverviewEntry[]>();

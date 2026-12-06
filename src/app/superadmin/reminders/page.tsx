@@ -2,7 +2,9 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dal";
 import { formatWhenFor } from "@/lib/notifications/format";
 import { NotificationAddresses, DeliveryStatusBadge } from "@/components/notification-addresses";
-import { Badge, Card, Select } from "@/components/ui";
+import { Badge, Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import {
   whatsAppConfigStatus,
   smsConfigStatus,
@@ -29,10 +31,12 @@ export default async function SuperadminRemindersPage(props: PageProps<"/superad
   const viewer = await getCurrentUser();
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
-  const status = typeof searchParams.status === "string" ? searchParams.status : "";
+  const statuses = paramList(searchParams.status).filter(
+    (s): s is "SENT" | "FAILED" | "SKIPPED" => s === "SENT" || s === "FAILED" || s === "SKIPPED"
+  );
 
   const logs = await prisma.notificationLog.findMany({
-    where: status === "SENT" || status === "FAILED" || status === "SKIPPED" ? { status } : {},
+    where: statuses.length > 0 ? { status: { in: statuses } } : {},
     orderBy: { createdAt: "desc" },
     take: 300,
     include: { user: { select: { name: true, email: true, site: true } } },
@@ -130,12 +134,16 @@ export default async function SuperadminRemindersPage(props: PageProps<"/superad
       <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
         <div className="w-48">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Status</label>
-          <Select name="status" defaultValue={status}>
-            <option value="">All statuses</option>
-            <option value="SENT">Sent</option>
-            <option value="FAILED">Failed</option>
-            <option value="SKIPPED">Skipped</option>
-          </Select>
+          <CheckboxMultiSelect
+            name="status"
+            options={[
+              { value: "SENT", label: "Sent" },
+              { value: "FAILED", label: "Failed" },
+              { value: "SKIPPED", label: "Skipped" },
+            ]}
+            defaultSelected={statuses}
+            placeholder="All statuses"
+          />
         </div>
         <button
           type="submit"
@@ -143,7 +151,7 @@ export default async function SuperadminRemindersPage(props: PageProps<"/superad
         >
           Filter
         </button>
-        {status && (
+        {statuses.length > 0 && (
           <a href="/superadmin/reminders" className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
             Clear filter
           </a>
