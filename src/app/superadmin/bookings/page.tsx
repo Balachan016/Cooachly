@@ -1,20 +1,22 @@
 import { prisma } from "@/lib/prisma";
-import { Card, Select } from "@/components/ui";
+import { Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import { SuperadminBookingRow } from "./booking-row";
-import type { BookingStatus } from "@prisma/client";
+import type { BookingStatus, Site } from "@prisma/client";
 
 const BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"];
+const SITES: Site[] = ["COOACHLY", "ARTS"];
 
 export default async function SuperadminBookingsPage(props: PageProps<"/superadmin/bookings">) {
   const searchParams = await props.searchParams;
-  const site = typeof searchParams.site === "string" ? searchParams.site : "";
-  const rawStatus = typeof searchParams.status === "string" ? searchParams.status : "";
-  const status = BOOKING_STATUSES.find((s) => s === rawStatus);
+  const sites = paramList(searchParams.site).filter((s): s is Site => SITES.includes(s as Site));
+  const statuses = paramList(searchParams.status).filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
 
   const bookings = await prisma.booking.findMany({
     where: {
-      ...(site === "COOACHLY" || site === "ARTS" ? { professor: { site } } : {}),
-      ...(status ? { status } : {}),
+      ...(sites.length > 0 ? { professor: { site: { in: sites } } } : {}),
+      ...(statuses.length > 0 ? { status: { in: statuses } } : {}),
     },
     orderBy: { startAt: "asc" },
     take: 300,
@@ -31,21 +33,29 @@ export default async function SuperadminBookingsPage(props: PageProps<"/superadm
       <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
         <div className="w-44">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Site</label>
-          <Select name="site" defaultValue={site}>
-            <option value="">All sites</option>
-            <option value="COOACHLY">Cooachly</option>
-            <option value="ARTS">Arts</option>
-          </Select>
+          <CheckboxMultiSelect
+            name="site"
+            options={[
+              { value: "COOACHLY", label: "Cooachly" },
+              { value: "ARTS", label: "Arts" },
+            ]}
+            defaultSelected={sites}
+            placeholder="All sites"
+          />
         </div>
         <div className="w-44">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Status</label>
-          <Select name="status" defaultValue={status ?? ""}>
-            <option value="">All statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="CONFIRMED">Confirmed</option>
-            <option value="CANCELLED">Cancelled</option>
-            <option value="COMPLETED">Completed</option>
-          </Select>
+          <CheckboxMultiSelect
+            name="status"
+            options={[
+              { value: "PENDING", label: "Pending" },
+              { value: "CONFIRMED", label: "Confirmed" },
+              { value: "CANCELLED", label: "Cancelled" },
+              { value: "COMPLETED", label: "Completed" },
+            ]}
+            defaultSelected={statuses}
+            placeholder="All statuses"
+          />
         </div>
         <button
           type="submit"
@@ -53,7 +63,7 @@ export default async function SuperadminBookingsPage(props: PageProps<"/superadm
         >
           Filter
         </button>
-        {(site || status) && (
+        {(sites.length > 0 || statuses.length > 0) && (
           <a href="/superadmin/bookings" className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
             Clear filters
           </a>

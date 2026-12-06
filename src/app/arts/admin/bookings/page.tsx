@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { bookingStatusFilter, getLiveCallStatus } from "@/lib/bookings";
-import { Badge, Card, Select } from "@/components/ui";
+import { Badge, Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList, appendParamList } from "@/lib/search-params";
 import { AdminBookingRow } from "./booking-row";
 
 export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bookings">) {
@@ -11,7 +13,7 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
   const viewer = await getCurrentUser();
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
-  const studentId = typeof searchParams.student === "string" ? searchParams.student : "";
+  const studentIds = paramList(searchParams.student);
   const date = typeof searchParams.date === "string" ? searchParams.date : "";
   const view =
     searchParams.view === "completed"
@@ -25,12 +27,12 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
   const where: Prisma.BookingWhereInput = {
     professor: { site: session.site },
     ...bookingStatusFilter(view),
-    ...(studentId ? { studentId } : {}),
+    ...(studentIds.length > 0 ? { studentId: { in: studentIds } } : {}),
     ...(date ? { startAt: { gte: new Date(`${date}T00:00:00.000Z`), lt: new Date(`${date}T23:59:59.999Z`) } } : {}),
   };
 
   const now = new Date();
-  const [bookings, liveBookings, students] = await Promise.all([
+  const [bookings, liveBookings, students, studentProfessorPairs] = await Promise.all([
     prisma.booking.findMany({
       where,
       orderBy: view === "upcoming" ? { startAt: "asc" } : view === "reschedules" ? { updatedAt: "desc" } : { startAt: "desc" },
@@ -60,12 +62,31 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    // One row per distinct (student, guru) pairing — so the Student filter
+    // can show who each student has actually had classes with, for students
+    // who share a name.
+    prisma.booking.findMany({
+      where: { professor: { site: session.site } },
+      select: { studentId: true, professor: { select: { name: true } } },
+      distinct: ["studentId", "professorId"],
+    }),
   ]);
 
-  const hasFilters = Boolean(studentId || date);
+  const professorNamesByStudent = new Map<string, string[]>();
+  for (const pair of studentProfessorPairs) {
+    const names = professorNamesByStudent.get(pair.studentId) ?? [];
+    names.push(pair.professor.name);
+    professorNamesByStudent.set(pair.studentId, names);
+  }
+  const studentOptions = students.map((s) => {
+    const professorNames = professorNamesByStudent.get(s.id) ?? [];
+    return { value: s.id, label: professorNames.length > 0 ? `${s.name} (${professorNames.join(", ")})` : s.name };
+  });
+
+  const hasFilters = Boolean(studentIds.length > 0 || date);
   const tabQuery = (tabView: "upcoming" | "completed" | "cancelled" | "reschedules") => {
     const params = new URLSearchParams();
-    if (studentId) params.set("student", studentId);
+    appendParamList(params, "student", studentIds);
     if (date) params.set("date", date);
     if (tabView !== "upcoming") params.set("view", tabView);
     const qs = params.toString();
@@ -73,7 +94,7 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
   };
   const exportHref = (() => {
     const params = new URLSearchParams();
-    if (studentId) params.set("student", studentId);
+    appendParamList(params, "student", studentIds);
     if (date) params.set("date", date);
     if (view !== "upcoming") params.set("view", view);
     const qs = params.toString();
@@ -169,14 +190,7 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
           <label htmlFor="student" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
             Student
           </label>
-          <Select id="student" name="student" defaultValue={studentId}>
-            <option value="">All students</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect name="student" options={studentOptions} defaultSelected={studentIds} placeholder="All students" />
         </div>
         <div className="w-44">
           <label htmlFor="date" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">

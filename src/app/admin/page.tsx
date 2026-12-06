@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
-import { Card, Select } from "@/components/ui";
+import { Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList, appendParamList } from "@/lib/search-params";
 import { buildAdminMonthOverview, type OverviewFilters } from "@/lib/admin-overview-calendar";
 import { TestNotificationButton } from "./test-notification-button";
 import { TestVoiceMessageButton } from "./test-voice-message-button";
@@ -15,25 +17,27 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
   const viewer = await getCurrentUser();
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
-  const professorFilter = typeof searchParams.professor === "string" ? searchParams.professor : "";
-  const studentFilter = typeof searchParams.student === "string" ? searchParams.student : "";
-  const statusFilter = searchParams.status === "booked" || searchParams.status === "available" ? searchParams.status : "";
-  const hasOverviewFilters = Boolean(professorFilter || studentFilter || statusFilter);
+  const professorFilters = paramList(searchParams.professor);
+  const studentFilters = paramList(searchParams.student);
+  const statusFilters = paramList(searchParams.status).filter(
+    (s): s is "booked" | "available" => s === "booked" || s === "available"
+  );
+  const hasOverviewFilters = Boolean(professorFilters.length || studentFilters.length || statusFilters.length);
   const monthParam = typeof searchParams.month === "string" ? searchParams.month : undefined;
   const selectedMonth = parseMonthParam(monthParam, currentYearMonth(viewerTimezone));
   const monthHref = (ym: { year: number; month: number }) => {
     const params = new URLSearchParams();
-    if (studentFilter) params.set("student", studentFilter);
-    if (professorFilter) params.set("professor", professorFilter);
-    if (statusFilter) params.set("status", statusFilter);
+    appendParamList(params, "student", studentFilters);
+    appendParamList(params, "professor", professorFilters);
+    appendParamList(params, "status", statusFilters);
     params.set("month", monthParamValue(ym));
     return `${sitePath(session.site, "/admin")}?${params.toString()}`;
   };
 
   const filters: OverviewFilters = {
-    professorId: professorFilter || undefined,
-    studentId: studentFilter || undefined,
-    status: statusFilter || undefined,
+    professorIds: professorFilters,
+    studentIds: studentFilters,
+    statuses: statusFilters,
   };
 
   const [userCount, professorCount, studentCount, bookingCount, monthOverview, allProfessors, allStudents] = await Promise.all([
@@ -84,37 +88,37 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
             <label htmlFor="student" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
               Student
             </label>
-            <Select id="student" name="student" defaultValue={studentFilter}>
-              <option value="">All students</option>
-              {allStudents.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
+            <CheckboxMultiSelect
+              name="student"
+              options={allStudents.map((s) => ({ value: s.id, label: s.name }))}
+              defaultSelected={studentFilters}
+              placeholder="All students"
+            />
           </div>
           <div className="w-56">
             <label htmlFor="professor" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
               Professor
             </label>
-            <Select id="professor" name="professor" defaultValue={professorFilter}>
-              <option value="">All professors</option>
-              {allProfessors.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+            <CheckboxMultiSelect
+              name="professor"
+              options={allProfessors.map((p) => ({ value: p.id, label: p.name }))}
+              defaultSelected={professorFilters}
+              placeholder="All professors"
+            />
           </div>
           <div className="w-44">
             <label htmlFor="status" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
               Status
             </label>
-            <Select id="status" name="status" defaultValue={statusFilter}>
-              <option value="">Booked &amp; open</option>
-              <option value="booked">Booked only</option>
-              <option value="available">Open only</option>
-            </Select>
+            <CheckboxMultiSelect
+              name="status"
+              options={[
+                { value: "booked", label: "Booked" },
+                { value: "available", label: "Open" },
+              ]}
+              defaultSelected={statusFilters}
+              placeholder="Booked & open"
+            />
           </div>
           <button
             type="submit"

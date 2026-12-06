@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dal";
 import { formatWhenFor } from "@/lib/notifications/format";
-import { Badge, Card, Select } from "@/components/ui";
-import type { AuditAction, Role } from "@prisma/client";
+import { Badge, Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
+import type { AuditAction, Role, Site } from "@prisma/client";
 
 const ACTOR_ROLES: Role[] = ["STUDENT", "PROFESSOR", "ADMIN", "SUPERADMIN"];
+const SITES: Site[] = ["COOACHLY", "ARTS"];
 
 const ACTION_LABEL: Record<string, string> = {
   LOGIN: "Login",
@@ -37,20 +40,18 @@ export default async function SuperadminAuditLogPage(props: PageProps<"/superadm
   const viewer = await getCurrentUser();
   const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
-  const site = typeof searchParams.site === "string" ? searchParams.site : "";
-  const rawAction = typeof searchParams.action === "string" ? searchParams.action : "";
-  const action = rawAction in ACTION_LABEL ? (rawAction as AuditAction) : undefined;
-  const rawRole = typeof searchParams.role === "string" ? searchParams.role : "";
-  const role = (ACTOR_ROLES as string[]).includes(rawRole) ? (rawRole as Role) : undefined;
+  const sites = paramList(searchParams.site).filter((s): s is Site => SITES.includes(s as Site));
+  const actions = paramList(searchParams.action).filter((a): a is AuditAction => a in ACTION_LABEL);
+  const roles = paramList(searchParams.role).filter((r): r is Role => (ACTOR_ROLES as string[]).includes(r));
 
   // No dedup/grouping on purpose — every login and logout is its own row, so
   // a student or professor who signs in and out several times in one day
   // shows every one of those events, not just the latest.
   const logs = await prisma.auditLog.findMany({
     where: {
-      ...(site === "COOACHLY" || site === "ARTS" ? { site } : {}),
-      ...(action ? { action } : {}),
-      ...(role ? { actor: { role } } : {}),
+      ...(sites.length > 0 ? { site: { in: sites } } : {}),
+      ...(actions.length > 0 ? { action: { in: actions } } : {}),
+      ...(roles.length > 0 ? { actor: { role: { in: roles } } } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: 300,
@@ -68,32 +69,38 @@ export default async function SuperadminAuditLogPage(props: PageProps<"/superadm
       <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
         <div className="w-48">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Site</label>
-          <Select name="site" defaultValue={site}>
-            <option value="">All sites</option>
-            <option value="COOACHLY">Cooachly</option>
-            <option value="ARTS">Arts</option>
-          </Select>
+          <CheckboxMultiSelect
+            name="site"
+            options={[
+              { value: "COOACHLY", label: "Cooachly" },
+              { value: "ARTS", label: "Arts" },
+            ]}
+            defaultSelected={sites}
+            placeholder="All sites"
+          />
         </div>
         <div className="w-64">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Action</label>
-          <Select name="action" defaultValue={action ?? ""}>
-            <option value="">All actions</option>
-            {Object.entries(ACTION_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
+          <CheckboxMultiSelect
+            name="action"
+            options={Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))}
+            defaultSelected={actions}
+            placeholder="All actions"
+          />
         </div>
         <div className="w-48">
           <label className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">Role</label>
-          <Select name="role" defaultValue={role ?? ""}>
-            <option value="">All roles</option>
-            <option value="STUDENT">Student</option>
-            <option value="PROFESSOR">Professor</option>
-            <option value="ADMIN">Admin</option>
-            <option value="SUPERADMIN">Superadmin</option>
-          </Select>
+          <CheckboxMultiSelect
+            name="role"
+            options={[
+              { value: "STUDENT", label: "Student" },
+              { value: "PROFESSOR", label: "Professor" },
+              { value: "ADMIN", label: "Admin" },
+              { value: "SUPERADMIN", label: "Superadmin" },
+            ]}
+            defaultSelected={roles}
+            placeholder="All roles"
+          />
         </div>
         <button
           type="submit"
@@ -101,7 +108,7 @@ export default async function SuperadminAuditLogPage(props: PageProps<"/superadm
         >
           Filter
         </button>
-        {(site || action || role) && (
+        {(sites.length > 0 || actions.length > 0 || roles.length > 0) && (
           <a href="/superadmin/audit-log" className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
             Clear filters
           </a>

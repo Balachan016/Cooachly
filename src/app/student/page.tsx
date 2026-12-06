@@ -2,7 +2,9 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { sitePath } from "@/lib/site";
-import { Badge, Button, Card, Select } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
+import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
+import { paramList } from "@/lib/search-params";
 import { ContactInfoForm } from "@/components/contact-info-form";
 import { PersonOverviewCalendar } from "@/components/person-overview-calendar";
 import { buildPersonMonthOverview } from "@/lib/person-overview-calendar";
@@ -18,16 +20,18 @@ export default async function StudentDashboardPage(props: PageProps<"/student">)
   const searchParams = await props.searchParams;
   const monthParam = typeof searchParams.month === "string" ? searchParams.month : undefined;
   const selectedMonth = parseMonthParam(monthParam, currentYearMonth(user.timezone));
-  const professorFilter = typeof searchParams.professor === "string" ? searchParams.professor : "";
-  const statusFilter = searchParams.status === "booked" || searchParams.status === "available" ? searchParams.status : undefined;
-  const overviewHref = (overrides: { month?: string; professor?: string; status?: string }) => {
+  const professorFilters = paramList(searchParams.professor);
+  const statusFilters = paramList(searchParams.status).filter(
+    (s): s is "booked" | "available" => s === "booked" || s === "available"
+  );
+  const overviewHref = (overrides: { month?: string; professor?: string[]; status?: string[] }) => {
     const params = new URLSearchParams();
     const month = overrides.month ?? monthParamValue(selectedMonth);
-    const professor = overrides.professor ?? professorFilter;
-    const status = overrides.status ?? statusFilter ?? "";
+    const professors = overrides.professor ?? professorFilters;
+    const statuses = overrides.status ?? statusFilters;
     params.set("month", month);
-    if (professor) params.set("professor", professor);
-    if (status) params.set("status", status);
+    for (const p of professors) params.append("professor", p);
+    for (const s of statuses) params.append("status", s);
     return `?${params.toString()}`;
   };
 
@@ -48,8 +52,8 @@ export default async function StudentDashboardPage(props: PageProps<"/student">)
       userId: user.id,
       viewerTimezone: user.timezone,
       reference: monthReferenceDate(selectedMonth),
-      professorId: professorFilter || undefined,
-      status: statusFilter,
+      professorIds: professorFilters,
+      statuses: statusFilters,
     }),
     getStudentQuotaProgress(user.id, user.timezone),
     prisma.user.findMany({
@@ -89,30 +93,32 @@ export default async function StudentDashboardPage(props: PageProps<"/student">)
               <label htmlFor="professor" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
                 Professor
               </label>
-              <Select id="professor" name="professor" defaultValue={professorFilter}>
-                <option value="">All professors</option>
-                {scheduleProfessors.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
+              <CheckboxMultiSelect
+                name="professor"
+                options={scheduleProfessors.map((p) => ({ value: p.id, label: p.name }))}
+                defaultSelected={professorFilters}
+                placeholder="All professors"
+              />
             </div>
             <div className="w-44">
               <label htmlFor="status" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
                 Status
               </label>
-              <Select id="status" name="status" defaultValue={statusFilter ?? ""}>
-                <option value="">Booked &amp; open</option>
-                <option value="booked">Booked only</option>
-                <option value="available">Open only</option>
-              </Select>
+              <CheckboxMultiSelect
+                name="status"
+                options={[
+                  { value: "booked", label: "Booked" },
+                  { value: "available", label: "Open" },
+                ]}
+                defaultSelected={statusFilters}
+                placeholder="Booked & open"
+              />
             </div>
             <button type="submit" className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
               Filter
             </button>
-            {(professorFilter || statusFilter) && (
-              <a href={overviewHref({ professor: "", status: "" })} className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
+            {(professorFilters.length > 0 || statusFilters.length > 0) && (
+              <a href={overviewHref({ professor: [], status: [] })} className="text-sm font-medium text-black/50 hover:underline dark:text-white/50">
                 Clear filters
               </a>
             )}

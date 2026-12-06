@@ -147,10 +147,10 @@ export async function buildPersonMonthOverview(opts: {
   userId: string;
   viewerTimezone: string;
   reference?: Date;
-  /** Student calendars only — restrict to one professor among the ones they've had sessions with. Ignored for a professor's own calendar (always just themselves). */
-  professorId?: string;
-  /** Show only booked entries, only open slots, or both (default) when omitted. */
-  status?: "booked" | "available";
+  /** Student calendars only — restrict to the professors among the ones they've had sessions with. Ignored for a professor's own calendar (always just themselves). */
+  professorIds?: string[];
+  /** Show only booked entries, only open slots, or both (default) when empty/omitted. */
+  statuses?: ("booked" | "available")[];
 }): Promise<PersonOverviewMonth> {
   const reference = opts.reference ?? new Date();
   const zonedToday = new Intl.DateTimeFormat("en-CA", { timeZone: opts.viewerTimezone, year: "numeric", month: "2-digit" }).format(reference);
@@ -166,7 +166,7 @@ export async function buildPersonMonthOverview(opts: {
   const ownBookings = await prisma.booking.findMany({
     where: {
       ...(isStudent ? { studentId: opts.userId } : { professorId: opts.userId }),
-      ...(isStudent && opts.professorId ? { professorId: opts.professorId } : {}),
+      ...(isStudent && opts.professorIds?.length ? { professorId: { in: opts.professorIds } } : {}),
       status: { in: ["PENDING", "CONFIRMED"] },
       startAt: { gte: monthStart, lt: monthEndExclusive },
     },
@@ -193,7 +193,7 @@ export async function buildPersonMonthOverview(opts: {
     const professors = await prisma.user.findMany({
       where: {
         role: "PROFESSOR",
-        ...(opts.professorId ? { id: opts.professorId } : {}),
+        ...(opts.professorIds?.length ? { id: { in: opts.professorIds } } : {}),
         bookingsAsProfessor: { some: { studentId: opts.userId, status: { in: ["CONFIRMED", "COMPLETED"] } } },
       },
       select: { id: true, name: true },
@@ -246,7 +246,9 @@ export async function buildPersonMonthOverview(opts: {
   // in full regardless of what time of day it already is.
   const todayKey = dateKeyInZone(new Date(), opts.viewerTimezone);
   const allEntries = [...bookedEntries, ...availableEntries].filter(
-    (e) => (!opts.status || e.status === opts.status) && dateKeyInZone(e.startAt, opts.viewerTimezone) >= todayKey
+    (e) =>
+      (!opts.statuses?.length || opts.statuses.includes(e.status)) &&
+      dateKeyInZone(e.startAt, opts.viewerTimezone) >= todayKey
   );
 
   return bucketByDay(allEntries, year, month, daysInMonth, opts.viewerTimezone);
