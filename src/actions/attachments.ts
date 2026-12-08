@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
-import { uploadFile, isBlobConfigured } from "@/lib/blob";
+import { uploadFile, deleteFile, isBlobConfigured } from "@/lib/blob";
 import { sendDocumentSharedNotification } from "@/lib/notifications/document-shared";
+import { logAudit } from "@/lib/audit";
 import { sitePath } from "@/lib/site";
 import type { AttachmentKind } from "@prisma/client";
 
@@ -67,6 +68,49 @@ export async function uploadAttachment(
   revalidatePath(sitePath(session.site, "/student/bookings"));
   revalidatePath(sitePath(session.site, "/professor/bookings"));
   revalidatePath(sitePath(session.site, "/admin/bookings"));
+  revalidatePath(sitePath(session.site, "/admin/documents"));
 
   return { message: "Uploaded.", success: true };
+}
+
+/**
+ * Admin/superadmin only: permanently removes a shared document or answer —
+ * both the DB row and the underlying Vercel Blob file. The blob delete is
+ * best-effort (logged, not fatal): losing the pointer to a file by leaving
+ * the DB row behind would be worse than leaving an orphaned blob around, so
+ * the Attachment row is removed either way.
+ */
+export async function deleteAttachment(attachmentId: string): Promise<{ message: string }> {
+  const session = await requireRole("ADMIN", "SUPERADMIN");
+
+  const attachment = await prisma.attachment.findUnique({
+    where: { id: attachmentId },
+    include: { booking: { include: { professor: true } } },
+  });
+  if (!attachment || attachment.booking.professor.site !== session.site) {
+    return { message: "File not found." };
+  }
+
+  const deleted = await deleteFile(attachment.fileUrl);
+  if (!deleted.ok) {
+    console.error(`Failed to delete blob for attachment ${attachmentId}: ${deleted.error}`);
+  }
+
+  await prisma.attachment.delete({ where: { id: attachmentId } });
+
+  await logAudit({
+    site: session.site,
+    action: "ATTACHMENT_DELETED",
+    actorId: session.userId,
+    targetType: "Booking",
+    targetId: attachment.bookingId,
+    detail: `Deleted ${attachment.kind === "TEST" ? "shared document" : "answer"} "${attachment.fileName}"`,
+  });
+
+  revalidatePath(sitePath(session.site, "/student/bookings"));
+  revalidatePath(sitePath(session.site, "/professor/bookings"));
+  revalidatePath(sitePath(session.site, "/admin/bookings"));
+  revalidatePath(sitePath(session.site, "/admin/documents"));
+
+  return { message: "File deleted." };
 }

@@ -246,6 +246,7 @@ export function AdminBookingRow({
                     attachments={booking.attachments}
                     canUploadTest={booking.status !== "CANCELLED"}
                     canUploadAnswer={false}
+                    canDelete
                   />
                 </div>
               </div>
