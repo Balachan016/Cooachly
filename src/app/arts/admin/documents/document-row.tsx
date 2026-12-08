@@ -10,7 +10,13 @@ type AttachmentWithParties = Attachment & {
   uploadedBy: { name: string };
 };
 
-export function DocumentRow({ attachment }: { attachment: AttachmentWithParties }) {
+export function DocumentRow({
+  attachment,
+  viewerTimezone,
+}: {
+  attachment: AttachmentWithParties;
+  viewerTimezone: string;
+}) {
   const [isDeleting, startDelete] = useTransition();
 
   function handleDelete() {
@@ -42,7 +48,7 @@ export function DocumentRow({ attachment }: { attachment: AttachmentWithParties 
       <td className="py-2 pr-3">{attachment.booking.professor.name}</td>
       <td className="py-2 pr-3">{attachment.uploadedBy.name}</td>
       <td className="py-2 pr-3 whitespace-nowrap">
-        {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(attachment.createdAt)}
+        {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(attachment.createdAt)}
       </td>
       <td className="py-2 pl-3">
         <Button variant="danger" disabled={isDeleting} onClick={handleDelete}>

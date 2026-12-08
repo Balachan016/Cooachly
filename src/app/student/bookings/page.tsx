@@ -54,6 +54,7 @@ export default async function StudentBookingsPage(props: PageProps<"/student/boo
               canJoin={isWithinJoinWindow(b.startAt, b.endAt)}
               canCancel={cancellationsRemaining > 0}
               lateChangesRemaining={lateChangesRemaining}
+              viewerTimezone={user.timezone}
             />
           ))}
           {bookings.length === 0 && (

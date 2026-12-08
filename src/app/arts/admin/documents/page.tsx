@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/dal";
+import { requireRole, getCurrentUser } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { Card } from "@/components/ui";
 import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
@@ -9,6 +9,8 @@ import { DocumentRow } from "./document-row";
 
 export default async function AdminDocumentsPage(props: PageProps<"/arts/admin/documents">) {
   const session = await requireRole("ADMIN", "SUPERADMIN");
+  const viewer = await getCurrentUser();
+  const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
   const studentIds = paramList(searchParams.student);
   const professorIds = paramList(searchParams.professor);
@@ -122,7 +124,7 @@ export default async function AdminDocumentsPage(props: PageProps<"/arts/admin/d
           </thead>
           <tbody className="px-4">
             {attachments.map((a) => (
-              <DocumentRow key={a.id} attachment={a} />
+              <DocumentRow key={a.id} attachment={a} viewerTimezone={viewerTimezone} />
             ))}
             {attachments.length === 0 && (
               <tr>

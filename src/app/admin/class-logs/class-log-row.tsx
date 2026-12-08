@@ -42,9 +42,7 @@ export function ClassLogRow({
           <div className="font-medium">
             {booking.student.name} &amp; {booking.professor.name}
           </div>
-          <div className="text-sm text-black/50 dark:text-white/50">
-            {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(booking.startAt)}
-          </div>
+          <div className="text-sm text-black/50 dark:text-white/50">{timeFormatter.format(booking.startAt)}</div>
         </div>
         <div className="flex items-center gap-2">
           {booking.aiSummary ? (

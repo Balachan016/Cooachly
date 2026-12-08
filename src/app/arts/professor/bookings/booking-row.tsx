@@ -14,6 +14,7 @@ export function ProfessorBookingRow({
   isPast,
   canJoin,
   canCancel,
+  viewerTimezone,
 }: {
   booking: Booking & {
     student: User & { studentProfile: StudentProfile | null };
@@ -24,6 +25,7 @@ export function ProfessorBookingRow({
   canJoin: boolean;
   /** False once this professor has used all their cancellations for the calendar month. */
   canCancel: boolean;
+  viewerTimezone: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
@@ -37,7 +39,7 @@ export function ProfessorBookingRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{booking.student.name}</span>
         <span className="text-sm text-black/50 dark:text-white/50">
-          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(booking.startAt)}
+          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(booking.startAt)}
         </span>
         <Badge tone={booking.status === "CANCELLED" ? "danger" : booking.status === "COMPLETED" ? "success" : "default"}>
           {booking.status}
@@ -65,6 +67,7 @@ export function ProfessorBookingRow({
               <RescheduleControl
                 bookingId={booking.id}
                 viewerRole="PROFESSOR"
+                viewerTimezone={viewerTimezone}
                 proposedStartAt={booking.rescheduleProposedStartAt}
                 proposedBy={booking.rescheduleProposedBy}
                 proposedReason={booking.rescheduleProposedReason}

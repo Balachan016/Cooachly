@@ -29,8 +29,6 @@ const RESCHEDULE_ROLE_LABEL: Record<string, string> = {
   SUPERADMIN: "admin",
 };
 
-const DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-
 /**
  * The bare "Reschedule pending" badge next to Status doesn't say what's
  * actually being proposed — this fills in the detail the Reschedules tab
@@ -41,6 +39,7 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { dateStyle: "medium",
  */
 function RescheduleInfo({
   booking,
+  viewerTimezone,
 }: {
   booking: {
     rescheduleProposedStartAt: Date | null;
@@ -49,12 +48,14 @@ function RescheduleInfo({
     rescheduledAt: Date | null;
     rescheduledByRole: Role | null;
   };
+  viewerTimezone: string;
 }) {
+  const dateTimeFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone });
   if (booking.rescheduleProposedStartAt) {
     const proposerLabel = booking.rescheduleProposedBy ? RESCHEDULE_ROLE_LABEL[booking.rescheduleProposedBy] : "someone";
     return (
       <div className="mt-1 text-xs text-black/50 dark:text-white/50">
-        Proposed by {proposerLabel} → {DATE_TIME_FORMAT.format(booking.rescheduleProposedStartAt)}
+        Proposed by {proposerLabel} → {dateTimeFormat.format(booking.rescheduleProposedStartAt)}
         {booking.rescheduleProposedReason ? ` — "${booking.rescheduleProposedReason}"` : ""}
       </div>
     );
@@ -63,7 +64,7 @@ function RescheduleInfo({
     const moverLabel = booking.rescheduledByRole ? RESCHEDULE_ROLE_LABEL[booking.rescheduledByRole] : "someone";
     return (
       <div className="mt-1 text-xs text-black/50 dark:text-white/50">
-        Last rescheduled {DATE_TIME_FORMAT.format(booking.rescheduledAt)} by {moverLabel}
+        Last rescheduled {dateTimeFormat.format(booking.rescheduledAt)} by {moverLabel}
       </div>
     );
   }
@@ -135,7 +136,7 @@ export function AdminBookingRow({
     <>
       <tr className="border-b border-black/5 last:border-0 dark:border-white/5">
         <td className="whitespace-nowrap px-4 py-1.5">
-          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(booking.startAt)}
+          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(booking.startAt)}
         </td>
         <td className="px-4 py-1.5">{booking.student.name}</td>
         <td className="px-4 py-1.5">{booking.professor.name}</td>
@@ -149,7 +150,7 @@ export function AdminBookingRow({
             {booking.rescheduleProposedStartAt && <Badge tone="warning">Reschedule pending</Badge>}
             <LiveStatusBadge booking={booking} events={booking.callAttendanceEvents} />
           </div>
-          <RescheduleInfo booking={booking} />
+          <RescheduleInfo booking={booking} viewerTimezone={viewerTimezone} />
         </td>
         <td className="whitespace-nowrap px-4 py-1.5 text-right font-medium">${(booking.priceCents / 100).toFixed(2)}</td>
         <td className="px-4 py-1.5">

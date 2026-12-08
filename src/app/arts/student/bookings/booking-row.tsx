@@ -15,6 +15,7 @@ export function StudentBookingRow({
   canJoin,
   canCancel,
   lateChangesRemaining,
+  viewerTimezone,
 }: {
   booking: Booking & { professor: User; attachments: Attachment[]; reviews: Review[] };
   isPast: boolean;
@@ -23,6 +24,7 @@ export function StudentBookingRow({
   canCancel: boolean;
   /** How many of this student's LATE_CHANGE_ALLOWANCE_PER_MONTH exceptions are left this month. */
   lateChangesRemaining: number;
+  viewerTimezone: string;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const myReview = booking.reviews.find((r) => r.raterId === booking.studentId);
@@ -37,7 +39,7 @@ export function StudentBookingRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{booking.professor.name}</span>
         <span className="text-sm text-black/50 dark:text-white/50">
-          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(booking.startAt)}
+          {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(booking.startAt)}
         </span>
         <Badge tone={booking.status === "CANCELLED" ? "danger" : booking.status === "COMPLETED" ? "success" : "default"}>
           {booking.status}
@@ -64,6 +66,7 @@ export function StudentBookingRow({
               <RescheduleControl
                 bookingId={booking.id}
                 viewerRole="STUDENT"
+                viewerTimezone={viewerTimezone}
                 proposedStartAt={booking.rescheduleProposedStartAt}
                 proposedBy={booking.rescheduleProposedBy}
                 proposedReason={booking.rescheduleProposedReason}
