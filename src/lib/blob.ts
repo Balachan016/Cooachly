@@ -1,5 +1,5 @@
 import "server-only";
-import { put } from "@vercel/blob";
+import { put, del } from "@vercel/blob";
 
 // Vercel's newer "Connect Database"/Storage flow wires up a Blob store via
 // OIDC (BLOB_STORE_ID + the platform's own auto-injected VERCEL_OIDC_TOKEN)
@@ -48,5 +48,24 @@ export async function uploadFile(opts: {
     const message = err instanceof Error ? err.message : String(err);
     console.error("Failed to upload file to Vercel Blob", err);
     return { url: null, error: message };
+  }
+}
+
+/**
+ * Best-effort: the caller should still delete its own DB row even if this
+ * fails (e.g. the blob was already gone, or storage isn't configured) —
+ * losing the pointer to a file is worse than leaving an orphaned blob.
+ */
+export async function deleteFile(url: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isBlobConfigured) return { ok: false, error: "Vercel Blob isn't configured." };
+
+  try {
+    const storeId = findBlobStoreId();
+    await del(url, storeId ? { storeId } : undefined);
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("Failed to delete file from Vercel Blob", err);
+    return { ok: false, error: message };
   }
 }
