@@ -7,7 +7,13 @@ import { Badge, Button } from "@/components/ui";
 import { CancelBookingControl } from "@/components/cancel-booking-control";
 import { AdminRescheduleControl } from "@/components/admin-reschedule-control";
 
-export function SuperadminBookingRow({ booking }: { booking: Booking & { student: User; professor: User } }) {
+export function SuperadminBookingRow({
+  booking,
+  viewerTimezone,
+}: {
+  booking: Booking & { student: User; professor: User };
+  viewerTimezone: string;
+}) {
   const [isPending, startTransition] = useTransition();
   const canDelete = booking.status === "CONFIRMED";
   const canCancel = booking.status === "PENDING" || booking.status === "CONFIRMED";
@@ -28,7 +34,7 @@ export function SuperadminBookingRow({ booking }: { booking: Booking & { student
         <Badge>{booking.professor.site}</Badge>
       </td>
       <td className="whitespace-nowrap px-4 py-3">
-        {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(booking.startAt)}
+        {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(booking.startAt)}
       </td>
       <td className="px-4 py-3">{booking.student.name}</td>
       <td className="px-4 py-3">{booking.professor.name}</td>

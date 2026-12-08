@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/dal";
 import { Card } from "@/components/ui";
 import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
 import { paramList } from "@/lib/search-params";
@@ -9,6 +10,8 @@ const BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "CANCELLED", 
 const SITES: Site[] = ["COOACHLY", "ARTS"];
 
 export default async function SuperadminBookingsPage(props: PageProps<"/superadmin/bookings">) {
+  const viewer = await getCurrentUser();
+  const viewerTimezone = viewer?.timezone ?? "UTC";
   const searchParams = await props.searchParams;
   const sites = paramList(searchParams.site).filter((s): s is Site => SITES.includes(s as Site));
   const statuses = paramList(searchParams.status).filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
@@ -86,7 +89,7 @@ export default async function SuperadminBookingsPage(props: PageProps<"/superadm
           </thead>
           <tbody>
             {bookings.map((b) => (
-              <SuperadminBookingRow key={b.id} booking={b} />
+              <SuperadminBookingRow key={b.id} booking={b} viewerTimezone={viewerTimezone} />
             ))}
             {bookings.length === 0 && (
               <tr>

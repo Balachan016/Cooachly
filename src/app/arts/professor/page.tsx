@@ -145,7 +145,7 @@ export default async function ProfessorDashboardPage(props: PageProps<"/arts/pro
               <div>
                 <div className="font-medium">{b.student.name}</div>
                 <div className="text-sm text-black/50 dark:text-white/50">
-                  {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(b.startAt)}
+                  {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: user.timezone }).format(b.startAt)}
                 </div>
               </div>
               <Badge tone={b.status === "CONFIRMED" ? "success" : "default"}>{b.status}</Badge>

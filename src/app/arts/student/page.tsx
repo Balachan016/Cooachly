@@ -139,7 +139,7 @@ export default async function StudentDashboardPage(props: PageProps<"/arts/stude
               <div>
                 <div className="font-medium">{b.professor.name}</div>
                 <div className="text-sm text-black/50 dark:text-white/50">
-                  {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(b.startAt)}
+                  {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: user.timezone }).format(b.startAt)}
                 </div>
               </div>
               <Badge tone={b.status === "CONFIRMED" ? "success" : "default"}>{b.status}</Badge>
@@ -164,7 +164,7 @@ export default async function StudentDashboardPage(props: PageProps<"/arts/stude
                   <div>
                     <div className="font-medium">{a.test.title}</div>
                     <div className="text-sm text-black/50 dark:text-white/50">
-                      Due {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(a.test.dueAt)}
+                      Due {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: user.timezone }).format(a.test.dueAt)}
                     </div>
                   </div>
                   <Badge tone={overdue ? "danger" : "warning"}>{overdue ? "Due" : "Pending"}</Badge>

@@ -17,12 +17,14 @@ const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function RescheduleControl({
   bookingId,
   viewerRole,
+  viewerTimezone,
   proposedStartAt,
   proposedBy,
   proposedReason,
 }: {
   bookingId: string;
   viewerRole: "STUDENT" | "PROFESSOR";
+  viewerTimezone: string;
   proposedStartAt?: Date | null;
   proposedBy?: Role | null;
   proposedReason?: string | null;
@@ -73,7 +75,7 @@ export function RescheduleControl({
   // new one can be opened (also enforced server-side by getRescheduleOptions).
   if (proposedStartAt && proposedBy) {
     const isProposer = proposedBy === viewerRole;
-    const formattedTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(proposedStartAt);
+    const formattedTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: viewerTimezone }).format(proposedStartAt);
 
     return (
       <div className="mt-3 w-full rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">

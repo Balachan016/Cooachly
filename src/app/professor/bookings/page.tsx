@@ -55,6 +55,7 @@ export default async function ProfessorBookingsPage(props: PageProps<"/professor
               isPast={isPastDate(b.endAt)}
               canJoin={isWithinJoinWindow(b.startAt, b.endAt)}
               canCancel={cancellationsRemaining > 0}
+              viewerTimezone={user.timezone}
             />
           ))}
           {bookings.length === 0 && (
