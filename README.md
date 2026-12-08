@@ -193,10 +193,20 @@ Open [http://localhost:3000](http://localhost:3000).
      ```
      Hi {{1}}, a document was shared for your session with {{2}}: {{3}}. View it here: {{4}}
      ```
+   - **Session cancelled/rescheduled** — `TWILIO_CANCEL_RESCHEDULE_CONTENT_SID`, sent to the
+     student, professor, and every admin in addition to (not instead of) the existing
+     cancellation/reschedule emails:
+     ```
+     Hi {{1}}, Your class with {{2}} has been rescheduled or cancelled, pls check the link {{3}}
+     for more details.
+     ```
 
    Once Meta approves each one, copy its **Content SID** (starts with `HX...`) into the matching
-   env var above. Until an env var is set, that message type sends free-form text, which only
-   works on the sandbox and will keep failing with 21654 on a real WhatsApp sender.
+   env var above. Until an env var is set, most of these send free-form text instead, which only
+   works on the sandbox and will keep failing with 21654 on a real WhatsApp sender — the document
+   and cancel/reschedule templates are the exception: with no env var set, those two are skipped
+   entirely (logged as `SKIPPED`) rather than attempted free-form, since their wording doesn't
+   read sensibly as plain text with the placeholders left blank.
 
    **US/Canada & India SMS**: each country needs its own locally-registered sender number before
    Twilio/local carriers will deliver SMS to it:

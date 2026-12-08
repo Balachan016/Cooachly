@@ -1,6 +1,8 @@
 import "server-only";
 import type { Booking, User } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import { sendEmail, isEmailConfigured } from "./email";
+import { sendWhatsAppCancelReschedule } from "./sms";
 import { logNotification } from "./log";
 import { getAdminCcEmails } from "./admin-recipients";
 import { formatWhenFor } from "./format";
@@ -11,6 +13,44 @@ import { buildIcsCalendar, googleCalendarLink, icsBookingUid } from "@/lib/ics";
 import { STUDENT_CHANGE_CUTOFF_HOURS, LATE_CHANGE_ALLOWANCE_PER_MONTH } from "@/lib/booking-rules";
 
 type BookingWithParties = Booking & { student: User; professor: User };
+
+/**
+ * Fans the WhatsApp cancel/reschedule notice out to the student, the
+ * professor, and every active admin on the site — additive on top of the
+ * emails below, not a replacement, since those already go out regardless.
+ * Anyone without a phone number on file is just skipped (they already got
+ * the email); sendWhatsAppCancelReschedule itself skips (and logs as
+ * skipped) if the template isn't configured yet.
+ */
+async function sendCancelRescheduleWhatsApp(booking: BookingWithParties, kind: "cancelled" | "rescheduled") {
+  const admins = await prisma.user.findMany({
+    where: { role: "ADMIN", isActive: true, site: booking.professor.site },
+  });
+  const pairName = `${booking.student.name} & ${booking.professor.name}`;
+  const appUrl = await getAppUrl();
+
+  const recipients: { user: User; peerLabel: string; link: string }[] = [
+    { user: booking.student, peerLabel: booking.professor.name, link: `${appUrl}${sitePath(booking.student.site, "/student/bookings")}` },
+    { user: booking.professor, peerLabel: booking.student.name, link: `${appUrl}${sitePath(booking.professor.site, "/professor/bookings")}` },
+    ...admins.map((admin) => ({ user: admin, peerLabel: pairName, link: `${appUrl}${sitePath(admin.site, "/admin/bookings")}` })),
+  ].filter((r) => r.user.isActive && r.user.phone);
+
+  await Promise.all(
+    recipients.map(async (r) => {
+      const result = await sendWhatsAppCancelReschedule({
+        to: r.user.phone!,
+        variables: { recipientName: r.user.name, peerLabel: r.peerLabel, link: r.link },
+      });
+      await logNotification({
+        bookingId: booking.id,
+        userId: r.user.id,
+        channel: "WHATSAPP",
+        kind: kind === "cancelled" ? "booking_cancelled" : "booking_rescheduled",
+        result,
+      });
+    })
+  );
+}
 
 function eventSummary(booking: BookingWithParties) {
   return `${booking.student.name} & ${booking.professor.name} — ${SITE_CONFIG[booking.student.site].brandName}`;
@@ -160,6 +200,8 @@ export async function sendBookingRescheduledEmail(
     requestedBy: "STUDENT",
   }
 ) {
+  await sendCancelRescheduleWhatsApp(booking, "rescheduled");
+
   if (!isEmailConfigured) return;
 
   const brandName = SITE_CONFIG[booking.student.site].brandName;
@@ -324,6 +366,8 @@ export async function sendBookingCancelledEmail(
   booking: BookingWithParties,
   opts: { cancelledByName: string; reason?: string; lateChange?: boolean }
 ) {
+  await sendCancelRescheduleWhatsApp(booking, "cancelled");
+
   if (!isEmailConfigured) return;
 
   const brandName = SITE_CONFIG[booking.student.site].brandName;

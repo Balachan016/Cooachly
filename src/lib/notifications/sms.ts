@@ -11,6 +11,7 @@ const inviteContentSid = process.env.TWILIO_INVITE_CONTENT_SID;
 const demoContentSid = process.env.TWILIO_DEMO_CONTENT_SID;
 const feedbackContentSid = process.env.TWILIO_FEEDBACK_CONTENT_SID;
 const documentSharedContentSid = process.env.TWILIO_DOCUMENT_CONTENT_SID;
+const cancelRescheduleContentSid = process.env.TWILIO_CANCEL_RESCHEDULE_CONTENT_SID;
 
 /**
  * Plain SMS needs a *locally-registered* sender number per destination
@@ -91,6 +92,7 @@ export const whatsAppConfigStatus = {
   demoTemplateSid: demoContentSid ?? null,
   feedbackTemplateSid: feedbackContentSid ?? null,
   documentTemplateSid: documentSharedContentSid ?? null,
+  cancelRescheduleTemplateSid: cancelRescheduleContentSid ?? null,
 };
 
 // Free-form WhatsApp only works in Twilio's sandbox and fails with error
@@ -408,4 +410,34 @@ export async function sendWhatsAppDocumentShared(opts: {
         }),
       })
     : createMessage(opts.to, { body: opts.body });
+}
+
+/**
+ * Sent to the student, professor, and every active admin whenever a session
+ * is actually cancelled or rescheduled (not a pending reschedule proposal —
+ * only once it's taken effect). Unlike every other sendWhatsApp* above,
+ * there's no free-form fallback: the template body ("has been rescheduled
+ * or cancelled, pls check the link...") doesn't read sensibly as plain text
+ * with no name/link filled in, and this notification is purely additive on
+ * top of the cancellation/reschedule emails that already go out regardless
+ * — so until TWILIO_CANCEL_RESCHEDULE_CONTENT_SID is approved and set, it's
+ * skipped (and logged as skipped) rather than attempted.
+ */
+export async function sendWhatsAppCancelReschedule(opts: {
+  to: string;
+  variables: { recipientName: string; peerLabel: string; link: string };
+}): Promise<WhatsAppSendResult> {
+  const addresses = { from: whatsappFrom?.replace(/^whatsapp:/, ""), to: opts.to, channel: "WHATSAPP" as const };
+  if (!cancelRescheduleContentSid) {
+    console.log(`[whatsapp:skipped, cancel/reschedule template not configured] to=${opts.to}`);
+    return { skipped: true as const, ...addresses };
+  }
+  return createMessage(opts.to, {
+    contentSid: cancelRescheduleContentSid,
+    contentVariables: JSON.stringify({
+      "1": opts.variables.recipientName,
+      "2": opts.variables.peerLabel,
+      "3": opts.variables.link,
+    }),
+  });
 }
