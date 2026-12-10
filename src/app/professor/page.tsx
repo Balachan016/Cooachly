@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { isStripeConfigured } from "@/lib/stripe";
+import { attendanceWindow } from "@/lib/bookings";
 import { sitePath } from "@/lib/site";
 import { Badge, Button, Card } from "@/components/ui";
 import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
@@ -34,12 +35,18 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
     return `?${params.toString()}`;
   };
 
-  const [upcoming, earnings, availabilityCount, monthOverview, quotaProgress] = await Promise.all([
+  const [upcoming, recentClasses, earnings, availabilityCount, monthOverview, quotaProgress] = await Promise.all([
     prisma.booking.findMany({
       where: { professorId: user.id, status: { in: ["PENDING", "CONFIRMED"] }, startAt: { gte: new Date() } },
       orderBy: { startAt: "asc" },
       take: 5,
       include: { student: true },
+    }),
+    prisma.booking.findMany({
+      where: { professorId: user.id, status: "COMPLETED" },
+      orderBy: { startAt: "desc" },
+      take: 3,
+      include: { student: true, callAttendanceEvents: { where: { userId: user.id } } },
     }),
     prisma.booking.aggregate({
       where: { professorId: user.id, paymentStatus: { in: ["PAID", "COVERED_BY_SUBSCRIPTION"] } },
@@ -179,6 +186,34 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
             </div>
           ))}
           {upcoming.length === 0 && <p className="py-3 text-sm text-black/50 dark:text-white/50">No upcoming sessions.</p>}
+        </div>
+      </Card>
+
+      <Card className="mt-6">
+        <h2 className="font-semibold">Your last 3 sessions — in/out times</h2>
+        <p className="mt-1 text-sm text-black/50 dark:text-white/50">
+          When you actually joined and left the call, not the scheduled time.
+        </p>
+        <div className="mt-4 divide-y divide-black/5 dark:divide-white/5">
+          {recentClasses.map((b) => {
+            const { inAt, outAt } = attendanceWindow(user.id, b.callAttendanceEvents);
+            const timeFormat = new Intl.DateTimeFormat("en-US", { timeStyle: "short", timeZone: user.timezone });
+            return (
+              <div key={b.id} className="flex items-center justify-between py-3">
+                <div>
+                  <div className="font-medium">{b.student.name}</div>
+                  <div className="text-sm text-black/50 dark:text-white/50">
+                    {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: user.timezone }).format(b.startAt)}
+                  </div>
+                </div>
+                <div className="text-right text-sm">
+                  <div>In: {inAt ? timeFormat.format(inAt) : "Not recorded"}</div>
+                  <div className="text-black/50 dark:text-white/50">Out: {outAt ? timeFormat.format(outAt) : "Not recorded"}</div>
+                </div>
+              </div>
+            );
+          })}
+          {recentClasses.length === 0 && <p className="py-3 text-sm text-black/50 dark:text-white/50">No completed sessions yet.</p>}
         </div>
       </Card>
     </div>

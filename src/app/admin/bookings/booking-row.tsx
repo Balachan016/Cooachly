@@ -118,7 +118,8 @@ export function AdminBookingRow({
   const canMarkComplete = booking.status !== "COMPLETED";
   const canRemind = booking.status !== "CANCELLED";
   const canDelete = viewerRole === "SUPERADMIN" && booking.status === "CONFIRMED";
-  const canAdminCancelOrReschedule = booking.status === "PENDING" || booking.status === "CONFIRMED";
+  const canAdminCancel = booking.status !== "CANCELLED";
+  const canAdminReschedule = booking.status === "PENDING" || booking.status === "CONFIRMED";
 
   const failedCount = booking.notificationLogs.filter((l) => l.status === "FAILED").length;
 
@@ -167,10 +168,10 @@ export function AdminBookingRow({
                 </span>
               )}
             </button>
-            {canAdminCancelOrReschedule && (
+            {canAdminCancel && (
               <CancelBookingControl bookingId={booking.id} action={adminCancelBooking} label="Cancel" />
             )}
-            {canAdminCancelOrReschedule && (
+            {canAdminReschedule && (
               <AdminRescheduleControl bookingId={booking.id} defaultTimezone={booking.student.timezone} />
             )}
             {canDelete && (

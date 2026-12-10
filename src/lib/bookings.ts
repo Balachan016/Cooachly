@@ -60,6 +60,24 @@ export function getLiveCallStatus(
   return { kind: "nobody_joined", minutesSinceStart: Math.floor((now.getTime() - booking.startAt.getTime()) / 60000) };
 }
 
+/**
+ * A single party's own earliest join and latest leave for one booking's
+ * call, from their CallAttendanceEvent rows — e.g. for showing a professor
+ * their actual in/out times on a past class, as distinct from the session's
+ * scheduled startAt/endAt. Either side is null if that party never has a
+ * matching event (never joined, or joined but Daily never recorded a leave
+ * — e.g. the call was still open when the room expired).
+ */
+export function attendanceWindow(userId: string, events: CallEventLite[]): { inAt: Date | null; outAt: Date | null } {
+  const own = events.filter((e) => e.userId === userId);
+  const joinTimes = own.filter((e) => e.eventType === "JOINED").map((e) => e.occurredAt.getTime());
+  const leaveTimes = own.filter((e) => e.eventType === "LEFT").map((e) => e.occurredAt.getTime());
+  return {
+    inAt: joinTimes.length ? new Date(Math.min(...joinTimes)) : null,
+    outAt: leaveTimes.length ? new Date(Math.max(...leaveTimes)) : null,
+  };
+}
+
 /** Same join-detection the live-status badge uses, exposed separately for the join-nudge cron sweep, which needs to know *which* party(ies) to nudge rather than a single combined status. */
 export function getMissingParties(
   booking: { studentId: string; professorId: string },

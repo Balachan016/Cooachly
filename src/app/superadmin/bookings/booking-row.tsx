@@ -16,7 +16,8 @@ export function SuperadminBookingRow({
 }) {
   const [isPending, startTransition] = useTransition();
   const canDelete = booking.status === "CONFIRMED";
-  const canCancel = booking.status === "PENDING" || booking.status === "CONFIRMED";
+  const canCancel = booking.status !== "CANCELLED";
+  const canReschedule = booking.status === "PENDING" || booking.status === "CONFIRMED";
 
   function handleDelete() {
     const confirmed = window.confirm(
@@ -52,7 +53,7 @@ export function SuperadminBookingRow({
           {canCancel && (
             <CancelBookingControl bookingId={booking.id} action={adminCancelBooking} label="Cancel" />
           )}
-          {canCancel && <AdminRescheduleControl bookingId={booking.id} defaultTimezone={booking.student.timezone} />}
+          {canReschedule && <AdminRescheduleControl bookingId={booking.id} defaultTimezone={booking.student.timezone} />}
           {canDelete && (
             <Button variant="danger" disabled={isPending} onClick={handleDelete}>
               Delete
