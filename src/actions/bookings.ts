@@ -222,15 +222,19 @@ export async function cancelBooking(_state: CancelBookingState, formData: FormDa
 }
 
 /**
- * Admin/superadmin: cancels any scheduled (PENDING/CONFIRMED) booking, with
- * a required reason — unlike deleteBooking, this keeps the row (just flips
- * status) and, since getAvailableSlots only counts PENDING/CONFIRMED
- * bookings as occupying a slot, immediately frees that time for someone
- * else to book. Unlike the student/professor-facing cancelBooking, this
- * never checks the 23h cutoff or the monthly cancellation quota — an admin
- * can act on any booking at any time. A plain ADMIN is confined to their own
- * site; a SUPERADMIN can reach either site. Emails the student, professor,
- * and admins, same as a self-service cancellation.
+ * Admin/superadmin: cancels any booking that isn't already cancelled —
+ * PENDING, CONFIRMED, or COMPLETED — with a required reason. Unlike
+ * deleteBooking, this keeps the row (just flips status) and, since
+ * getAvailableSlots only counts PENDING/CONFIRMED bookings as occupying a
+ * slot, immediately frees that time for someone else to book if it hadn't
+ * already happened. Cancelling a COMPLETED booking is for correcting the
+ * record after the fact (e.g. it was marked complete in error, or should
+ * never have counted) — it doesn't touch availability. Unlike the
+ * student/professor-facing cancelBooking, this never checks the 23h cutoff
+ * or the monthly cancellation quota — an admin can act on any booking at any
+ * time. A plain ADMIN is confined to their own site; a SUPERADMIN can reach
+ * either site. Emails the student, professor, and admins, same as a
+ * self-service cancellation.
  */
 export async function adminCancelBooking(_state: CancelBookingState, formData: FormData): Promise<CancelBookingState> {
   const session = await requireRole("ADMIN", "SUPERADMIN");
@@ -248,8 +252,8 @@ export async function adminCancelBooking(_state: CancelBookingState, formData: F
   if (session.role !== "SUPERADMIN" && booking.professor.site !== session.site) {
     return { message: "Booking not found." };
   }
-  if (booking.status !== "PENDING" && booking.status !== "CONFIRMED") {
-    return { message: "Only scheduled (pending or confirmed) bookings can be cancelled this way." };
+  if (booking.status === "CANCELLED") {
+    return { message: "This booking is already cancelled." };
   }
 
   const bookingSite = booking.professor.site;
