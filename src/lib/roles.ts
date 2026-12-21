@@ -27,6 +27,7 @@ export const TIMEZONES = [
   "Europe/Moscow",
   "Africa/Lagos",
   "Africa/Nairobi",
+  "Asia/Riyadh",
   "Asia/Dubai",
   "Asia/Kolkata",
   "Asia/Dhaka",
