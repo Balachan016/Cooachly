@@ -128,6 +128,8 @@ enum AuditAction {
   SUBSCRIPTION_EXPENSE_UPDATED
   SUBSCRIPTION_EXPENSE_DELETED
   ATTACHMENT_DELETED
+  KNOWLEDGE_BASE_DOCUMENT_UPLOADED
+  KNOWLEDGE_BASE_DOCUMENT_DELETED
 }
 
 model User {
@@ -198,6 +200,7 @@ model User {
   consentAcceptances         ConsentAcceptance[]    @relation("ConsentAcceptances")
   consentTemplatesUpdated    ConsentTemplate[]      @relation("ConsentTemplatesUpdated")
   adminEmailsSent            AdminEmail[]           @relation("AdminEmailsSent")
+  knowledgeBaseDocumentsUploaded KnowledgeBaseDocument[] @relation("UploadedKnowledgeBaseDocuments")
 
   @@unique([site, email])
 }
@@ -682,6 +685,30 @@ model Attachment {
   createdAt    DateTime       @default(now())
 
   @@index([bookingId])
+}
+
+// A Word (.docx) or Excel (.xlsx) file an admin uploaded so the support bot
+// can refer to it when answering general enquiries — policies, pricing
+// sheets, FAQs, anything the team wants the bot to know beyond the
+// hardcoded SITE_CONFIG blurb in src/lib/support-bot.ts. extractedText is
+// parsed out of the file once, at upload time (see src/lib/knowledge-base.ts),
+// so every chat turn doesn't have to re-fetch and re-parse the original
+// file — the bot's system prompt is built straight from this column. This
+// is still a long way from "the bot can look up your account": it's static
+// reference material an admin chose to upload, scoped to one site, never a
+// student/professor/booking/payment record.
+model KnowledgeBaseDocument {
+  id            String   @id @default(cuid())
+  site          Site
+  title         String
+  fileUrl       String
+  fileType      String
+  extractedText String   @db.Text
+  uploadedById  String
+  uploadedBy    User     @relation("UploadedKnowledgeBaseDocuments", fields: [uploadedById], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([site])
 }
 
 model MonthlySummary {
