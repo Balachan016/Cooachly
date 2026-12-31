@@ -156,6 +156,7 @@ model User {
   professorProfile     ProfessorProfile?
 
   availabilities       Availability[] @relation("ProfessorAvailability")
+  blockedSlots         BlockedSlot[] @relation("BlockedSlots")
 
   bookingsAsStudent    Booking[] @relation("StudentBookings")
   bookingsAsProfessor  Booking[] @relation("ProfessorBookings")
@@ -436,6 +437,28 @@ model Availability {
 
   @@index([professorId])
   @@index([professorId, periodYear, periodMonth])
+}
+
+// A single concrete slot (one exact UTC instant) a professor has pulled out
+// of their own still-open availability — e.g. they're free every Monday
+// 9-5 but have a one-off conflict on just one of those Mondays. Unlike
+// deleting an Availability window (which removes a whole recurring/one-off
+// rule), this blocks exactly one generated slot: getSlotsWithStatus,
+// expandOpenSlots, and the admin overview calendar all skip a slot whose
+// startAt matches a row here, so it stops being offered to students without
+// touching the rest of that window. Only ever created for a slot that's
+// still open (no Booking overlaps it) — this has no bearing on an existing
+// booking, which is cancelled through the normal booking-cancellation flow
+// instead.
+model BlockedSlot {
+  id          String   @id @default(cuid())
+  professorId String
+  professor   User     @relation("BlockedSlots", fields: [professorId], references: [id], onDelete: Cascade)
+  startAt     DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([professorId, startAt])
+  @@index([professorId])
 }
 
 model Booking {
@@ -931,8 +954,14 @@ model MonthlyPayment {
   recordedById String?
   recordedBy   User?    @relation("MonthlyPaymentsRecorded", fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())
+  // Shared across every per-professor row created by one "record payment"
+  // submission that covered more than one professor for the same month, so
+  // the admin-facing history can show them as a single combined entry even
+  // though each professor still has their own row underneath.
+  batchId      String?
 
   @@unique([studentId, professorId, periodYear, periodMonth])
+  @@index([batchId])
 }
 
 // What was actually paid out to a professor for a given month — manually

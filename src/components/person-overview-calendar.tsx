@@ -1,8 +1,16 @@
 import type { PersonOverviewMonth } from "@/lib/person-overview-calendar";
+import { CancelDayButton } from "@/components/cancel-day-button";
 
 const WEEKDAY_HEADERS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function PersonOverviewCalendar({ month }: { month: PersonOverviewMonth }) {
+export function PersonOverviewCalendar({
+  month,
+  canCancelOpenSlots = false,
+}: {
+  month: PersonOverviewMonth;
+  /** Professor's own calendar only — lets them pick a date and pull every still-open slot that day out of their availability, without deleting the window(s) they came from. */
+  canCancelOpenSlots?: boolean;
+}) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-black/60 dark:text-white/60">
@@ -28,7 +36,14 @@ export function PersonOverviewCalendar({ month }: { month: PersonOverviewMonth }
                 <div key={di} className="min-h-[90px] border-r border-black/5 p-2 last:border-r-0 dark:border-white/5">
                   {day && (
                     <>
-                      <div className="text-xs font-medium text-black/50 dark:text-white/50">{day.dayNumber}</div>
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="text-xs font-medium text-black/50 dark:text-white/50">{day.dayNumber}</div>
+                        {canCancelOpenSlots &&
+                          (() => {
+                            const openCount = day.entries.filter((e) => e.status === "available").length;
+                            return openCount > 0 ? <CancelDayButton dateKey={day.dateKey} openCount={openCount} /> : null;
+                          })()}
+                      </div>
                       {day.entries.length > 0 ? (
                         <div className="mt-1 max-h-28 space-y-1 overflow-y-auto pr-1">
                           {day.entries.map((entry, ei) => (

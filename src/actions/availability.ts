@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { resolveAvailabilityPeriod, isAvailabilityPeriodAllowed, type AvailabilityPeriod } from "@/lib/availability-period";
+import { getSlotsWithStatus } from "@/lib/scheduling";
 
 const AvailabilitySchema = z
   .object({
@@ -94,6 +95,36 @@ export async function removeAvailability(availabilityId: string) {
   });
 
   revalidatePath(sitePath(session.site, "/professor/availability"));
+}
+
+/**
+ * Pulls every still-open generated slot out of availability for one calendar
+ * date, without touching the recurring/one-off window(s) they came from —
+ * e.g. a professor who's free every Monday 9-5 but has a one-off conflict on
+ * a single Monday blocks just that day, not the whole recurring window. The
+ * professor picks a date, not individual slots — a booked slot on that same
+ * date is left alone (re-derived from getSlotsWithStatus, the same source
+ * the dashboard calendar itself reads from), since that's the existing
+ * booking-cancellation flow's job, not this one's.
+ */
+export async function cancelOpenSlotsForDate(dateKey: string) {
+  const session = await requireRole("PROFESSOR");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+
+  const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { timezone: true } });
+  if (!user) return;
+
+  const dateKeyFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: user.timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const slots = await getSlotsWithStatus(session.userId);
+  const openSlotsForDate = slots.filter((s) => !s.booked && dateKeyFormatter.format(s.startAt) === dateKey);
+  if (openSlotsForDate.length === 0) return;
+
+  await prisma.blockedSlot.createMany({
+    data: openSlotsForDate.map((s) => ({ professorId: session.userId, startAt: s.startAt })),
+    skipDuplicates: true,
+  });
+
+  revalidatePath(sitePath(session.site, "/professor"));
 }
 
 /**

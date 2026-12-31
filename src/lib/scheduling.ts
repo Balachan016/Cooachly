@@ -2,6 +2,7 @@ import "server-only";
 import { addDays, addMinutes, addMonths, differenceInCalendarDays, endOfMonth, isBefore, startOfDay } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
+import { fetchBlockedSlotKeys, isSlotBlocked } from "@/lib/blocked-slots";
 
 export const SESSION_LENGTH_MINUTES = 60;
 // Fallback for call sites that only need to re-verify a slot the student was
@@ -44,7 +45,7 @@ export async function getSlotsWithStatus(
   professorId: string,
   opts: { sessionLengthOverride?: number; windowDays?: number } = {}
 ): Promise<AvailableSlot[]> {
-  const [availabilities, bookings] = await Promise.all([
+  const [availabilities, bookings, blocked] = await Promise.all([
     prisma.availability.findMany({
       where: { professorId, isActive: true },
     }),
@@ -56,6 +57,7 @@ export async function getSlotsWithStatus(
       },
       select: { startAt: true, endAt: true },
     }),
+    fetchBlockedSlotKeys([professorId]),
   ]);
 
   const now = new Date();
@@ -88,6 +90,7 @@ export async function getSlotsWithStatus(
         const slotEnd = addMinutes(slotStart, length);
 
         if (isBefore(slotStart, now)) continue;
+        if (isSlotBlocked(blocked, professorId, slotStart)) continue;
 
         const booked = bookings.some((b) => isBefore(slotStart, b.endAt) && isBefore(b.startAt, slotEnd));
         slots.push({ startAt: slotStart, endAt: slotEnd, sessionLengthMinutes: length, booked });

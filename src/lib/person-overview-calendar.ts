@@ -2,6 +2,7 @@ import "server-only";
 import { addMinutes, isBefore } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
+import { fetchBlockedSlotKeys, isSlotBlocked } from "@/lib/blocked-slots";
 
 export type PersonOverviewEntry = {
   startAt: Date;
@@ -54,7 +55,8 @@ function expandOpenSlots(
   month: number,
   daysInMonth: number,
   viewerTimezone: string,
-  labelWithProfessorName: boolean
+  labelWithProfessorName: boolean,
+  blocked: Set<string>
 ): PersonOverviewEntry[] {
   const entries: PersonOverviewEntry[] = [];
 
@@ -77,6 +79,7 @@ function expandOpenSlots(
 
         for (let slotStart = rangeStart; isBefore(addMinutes(slotStart, length), addMinutes(rangeEnd, 1)); slotStart = addMinutes(slotStart, length)) {
           const slotEnd = addMinutes(slotStart, length);
+          if (isSlotBlocked(blocked, professor.id, slotStart)) continue;
           const overlapsBooking = bookingsForOverlap.some(
             (b) => b.professorId === professor.id && isBefore(slotStart, b.endAt) && isBefore(b.startAt, slotEnd)
           );
@@ -201,12 +204,13 @@ export async function buildPersonMonthOverview(opts: {
 
     if (professors.length > 0) {
       const professorIds = professors.map((p) => p.id);
-      const [availabilities, professorsBookingsThisMonth] = await Promise.all([
+      const [availabilities, professorsBookingsThisMonth, blocked] = await Promise.all([
         prisma.availability.findMany({ where: { professorId: { in: professorIds }, isActive: true } }),
         prisma.booking.findMany({
           where: { professorId: { in: professorIds }, status: { in: ["PENDING", "CONFIRMED"] }, startAt: { gte: monthStart, lt: monthEndExclusive } },
           select: { professorId: true, startAt: true, endAt: true },
         }),
+        fetchBlockedSlotKeys(professorIds),
       ]);
       availableEntries = expandOpenSlots(
         professors,
@@ -216,11 +220,15 @@ export async function buildPersonMonthOverview(opts: {
         month,
         daysInMonth,
         opts.viewerTimezone,
-        true
+        true,
+        blocked
       );
     }
   } else {
-    const availabilities = await prisma.availability.findMany({ where: { professorId: opts.userId, isActive: true } });
+    const [availabilities, blocked] = await Promise.all([
+      prisma.availability.findMany({ where: { professorId: opts.userId, isActive: true } }),
+      fetchBlockedSlotKeys([opts.userId]),
+    ]);
     availableEntries = expandOpenSlots(
       [{ id: opts.userId, name: "" }],
       availabilities,
@@ -229,7 +237,8 @@ export async function buildPersonMonthOverview(opts: {
       month,
       daysInMonth,
       opts.viewerTimezone,
-      false
+      false,
+      blocked
     );
   }
 

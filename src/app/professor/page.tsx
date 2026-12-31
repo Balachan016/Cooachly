@@ -103,7 +103,9 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
       <Card className="mt-6">
         <h2 className="font-semibold">{monthOverview.monthLabel} — your schedule</h2>
         <p className="mt-1 text-sm text-black/50 dark:text-white/50">
-          Your booked sessions this month, plus your own still-open availability.
+          Your booked sessions this month, plus your own still-open availability — click &quot;Cancel day&quot; on a
+          date to pull all of its still-open slots out of your schedule, without touching any other day&apos;s
+          availability.
         </p>
 
         <div className="mt-4">
@@ -137,7 +139,7 @@ export default async function ProfessorDashboardPage(props: PageProps<"/professo
         </form>
 
         <div className="mt-4">
-          <PersonOverviewCalendar month={monthOverview} />
+          <PersonOverviewCalendar month={monthOverview} canCancelOpenSlots />
         </div>
       </Card>
 

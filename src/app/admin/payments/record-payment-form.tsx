@@ -102,8 +102,10 @@ export function RecordPaymentForm({
       )}
       <p className="text-xs text-black/50 dark:text-white/50">
         Selecting more than one professor splits the amount evenly between them (e.g. one student paying a single
-        combined amount across two classes). Selecting more than one student records this same amount — split the
-        same way across the selected professor(s) — for each of them, not divided between the students.
+        combined amount across two classes) — each professor still keeps their own correct share internally, but the
+        history below shows it as a single combined entry (use &quot;Show split&quot; to see the breakdown).
+        Selecting more than one student records this same amount — split the same way across the selected
+        professor(s) — for each of them, not divided between the students.
       </p>
 
       <div>
