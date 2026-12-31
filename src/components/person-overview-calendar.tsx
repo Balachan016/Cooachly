@@ -1,5 +1,5 @@
 import type { PersonOverviewMonth } from "@/lib/person-overview-calendar";
-import { CancelSlotButton } from "@/components/cancel-slot-button";
+import { CancelDayButton } from "@/components/cancel-day-button";
 
 const WEEKDAY_HEADERS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -8,7 +8,7 @@ export function PersonOverviewCalendar({
   canCancelOpenSlots = false,
 }: {
   month: PersonOverviewMonth;
-  /** Professor's own calendar only — lets them pull a single still-open slot out of their availability without deleting the whole window it came from. */
+  /** Professor's own calendar only — lets them pick a date and pull every still-open slot that day out of their availability, without deleting the window(s) they came from. */
   canCancelOpenSlots?: boolean;
 }) {
   return (
@@ -36,7 +36,14 @@ export function PersonOverviewCalendar({
                 <div key={di} className="min-h-[90px] border-r border-black/5 p-2 last:border-r-0 dark:border-white/5">
                   {day && (
                     <>
-                      <div className="text-xs font-medium text-black/50 dark:text-white/50">{day.dayNumber}</div>
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="text-xs font-medium text-black/50 dark:text-white/50">{day.dayNumber}</div>
+                        {canCancelOpenSlots &&
+                          (() => {
+                            const openCount = day.entries.filter((e) => e.status === "available").length;
+                            return openCount > 0 ? <CancelDayButton dateKey={day.dateKey} openCount={openCount} /> : null;
+                          })()}
+                      </div>
                       {day.entries.length > 0 ? (
                         <div className="mt-1 max-h-28 space-y-1 overflow-y-auto pr-1">
                           {day.entries.map((entry, ei) => (
@@ -50,9 +57,6 @@ export function PersonOverviewCalendar({
                                 {entry.timeLabel}{" "}
                                 {entry.status === "booked" ? entry.peerName : entry.peerName ? `open — ${entry.peerName}` : "open"}
                               </span>
-                              {canCancelOpenSlots && entry.status === "available" && (
-                                <CancelSlotButton startAtIso={entry.startAt.toISOString()} />
-                              )}
                             </div>
                           ))}
                         </div>
