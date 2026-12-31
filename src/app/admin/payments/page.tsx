@@ -3,7 +3,7 @@ import { requireRole, getCurrentUser } from "@/lib/dal";
 import { Badge, Card } from "@/components/ui";
 import { RecordPaymentForm } from "./record-payment-form";
 import { OverrideToggle } from "./override-toggle";
-import { PaymentRow } from "./payment-row";
+import { PaymentGroupRow } from "./payment-group-row";
 
 function currentPeriod(timezone: string): { year: number; month: number } {
   const formatted = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit" }).format(new Date());
@@ -99,6 +99,22 @@ async function PaymentsTab({
     take: 200,
   });
 
+  // Rows sharing a batchId came from the same "record payment" submission
+  // across multiple professors — group them back together so the history
+  // shows one combined entry per submission, in the order they first appear.
+  const paymentGroups: { key: string; rows: typeof payments }[] = [];
+  const groupIndexByKey = new Map<string, number>();
+  for (const p of payments) {
+    const key = p.batchId ?? `single:${p.id}`;
+    let index = groupIndexByKey.get(key);
+    if (index === undefined) {
+      index = paymentGroups.length;
+      groupIndexByKey.set(key, index);
+      paymentGroups.push({ key, rows: [] });
+    }
+    paymentGroups[index].rows.push(p);
+  }
+
   return (
     <>
       <Card className="mt-6">
@@ -124,8 +140,8 @@ async function PaymentsTab({
               </tr>
             </thead>
             <tbody>
-              {payments.map((p) => (
-                <PaymentRow key={p.id} payment={p} canEdit={canEdit} />
+              {paymentGroups.map((group) => (
+                <PaymentGroupRow key={group.key} rows={group.rows} canEdit={canEdit} />
               ))}
               {payments.length === 0 && (
                 <tr>

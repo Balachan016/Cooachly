@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "crypto";
 import * as z from "zod";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -55,7 +56,12 @@ function yearOfPeriods(forYear: number, forMonth: number): { year: number; month
  * applied independently to *each* selected student (every student is
  * assumed to have paid this same total, not a share of one shared pool) —
  * for bulk-logging several students who all paid the same combined amount
- * across the same set of professors.
+ * across the same set of professors. The split is still real (each
+ * professor's own row has to carry their actual share, or P&L revenue would
+ * be double-counted) — but every professor's row for the same (student,
+ * period) shares a `batchId`, so the payments history can show this
+ * submission as one merged entry instead of several same-looking smaller
+ * ones.
  *
  * Upserts a StudentEnrollment row per (student, professor) pair first
  * (creating it with the given quota, or updating the quota if one was
@@ -120,8 +126,20 @@ export async function recordMonthlyPayment(_state: PaymentsActionState, formData
         })
       );
     }
+    // One batchId per (student, period) when more than one professor shares
+    // that period's cell — ties their individually-split rows back together
+    // so the payments history can display this submission as a single
+    // combined entry, even though each professor still keeps their own row
+    // (and their own correct share of the revenue).
+    const batchIdByPeriod = new Map<string, string>();
+    if (professorIds.length > 1) {
+      for (const period of periods) {
+        batchIdByPeriod.set(`${period.year}-${period.month}`, crypto.randomUUID());
+      }
+    }
     cells.forEach((cell, i) => {
       const share = baseShare + (i === 0 ? remainder : 0);
+      const batchId = batchIdByPeriod.get(`${cell.period.year}-${cell.period.month}`) ?? null;
       ops.push(
         prisma.monthlyPayment.upsert({
           where: {
@@ -142,6 +160,7 @@ export async function recordMonthlyPayment(_state: PaymentsActionState, formData
             paidAt: paidAtDate,
             notes: combinedNotes,
             recordedById: session.userId,
+            batchId,
           },
           update: {
             amountCents: share,
@@ -149,6 +168,7 @@ export async function recordMonthlyPayment(_state: PaymentsActionState, formData
             paidAt: paidAtDate,
             notes: combinedNotes,
             recordedById: session.userId,
+            batchId,
           },
         })
       );

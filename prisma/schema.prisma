@@ -954,8 +954,14 @@ model MonthlyPayment {
   recordedById String?
   recordedBy   User?    @relation("MonthlyPaymentsRecorded", fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())
+  // Shared across every per-professor row created by one "record payment"
+  // submission that covered more than one professor for the same month, so
+  // the admin-facing history can show them as a single combined entry even
+  // though each professor still has their own row underneath.
+  batchId      String?
 
   @@unique([studentId, professorId, periodYear, periodMonth])
+  @@index([batchId])
 }
 
 // What was actually paid out to a professor for a given month — manually
