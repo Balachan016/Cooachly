@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole, getCurrentUser } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
-import { bookingStatusFilter, getLiveCallStatus } from "@/lib/bookings";
+import { bookingStatusFilter, getLiveCallStatus, bothPartiesJoined } from "@/lib/bookings";
 import { Badge, Card } from "@/components/ui";
 import { CheckboxMultiSelect } from "@/components/checkbox-multi-select";
 import { paramList, appendParamList } from "@/lib/search-params";
@@ -16,6 +16,7 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
   const studentIds = paramList(searchParams.student);
   const professorIds = paramList(searchParams.professor);
   const date = typeof searchParams.date === "string" ? searchParams.date : "";
+  const month = typeof searchParams.month === "string" && /^\d{4}-\d{2}$/.test(searchParams.month) ? searchParams.month : "";
   const view =
     searchParams.view === "completed"
       ? "completed"
@@ -25,11 +26,20 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
           ? "reschedules"
           : "upcoming";
 
+  const monthRange = (() => {
+    if (!month) return null;
+    const [y, m] = month.split("-").map(Number);
+    return { gte: new Date(Date.UTC(y, m - 1, 1)), lt: new Date(Date.UTC(y, m, 1)) };
+  })();
+
   const where: Prisma.BookingWhereInput = {
     professor: { site: session.site },
     ...bookingStatusFilter(view),
     ...(studentIds.length > 0 ? { studentId: { in: studentIds } } : {}),
     ...(professorIds.length > 0 ? { professorId: { in: professorIds } } : {}),
+    // A specific date is more precise than a month — if both are somehow
+    // set, the date wins (it's spread last, so it overwrites `startAt`).
+    ...(monthRange ? { startAt: monthRange } : {}),
     ...(date ? { startAt: { gte: new Date(`${date}T00:00:00.000Z`), lt: new Date(`${date}T23:59:59.999Z`) } } : {}),
   };
 
@@ -79,6 +89,21 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
     }),
   ]);
 
+  // "Completed" (see bookingStatusFilter) includes any class whose scheduled
+  // time has passed, whether or not anyone actually joined — so a raw row
+  // count isn't "how many classes actually happened". This counts against
+  // every matching row (not just the 300 the table itself shows), since
+  // it's a single aggregate number, not a list to scroll through.
+  const completedBothJoinedCount =
+    view === "completed"
+      ? (
+          await prisma.booking.findMany({
+            where,
+            select: { studentId: true, professorId: true, callAttendanceEvents: { select: { userId: true, eventType: true, occurredAt: true } } },
+          })
+        ).filter((b) => bothPartiesJoined(b, b.callAttendanceEvents)).length
+      : null;
+
   const professorNamesByStudent = new Map<string, string[]>();
   for (const pair of studentProfessorPairs) {
     const names = professorNamesByStudent.get(pair.studentId) ?? [];
@@ -90,12 +115,13 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
     return { value: s.id, label: professorNames.length > 0 ? `${s.name} (${professorNames.join(", ")})` : s.name };
   });
 
-  const hasFilters = Boolean(studentIds.length > 0 || professorIds.length > 0 || date);
+  const hasFilters = Boolean(studentIds.length > 0 || professorIds.length > 0 || date || month);
   const tabQuery = (tabView: "upcoming" | "completed" | "cancelled" | "reschedules") => {
     const params = new URLSearchParams();
     appendParamList(params, "student", studentIds);
     appendParamList(params, "professor", professorIds);
     if (date) params.set("date", date);
+    if (month) params.set("month", month);
     if (tabView !== "upcoming") params.set("view", tabView);
     const qs = params.toString();
     return qs ? `?${qs}` : "";
@@ -105,6 +131,7 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
     appendParamList(params, "student", studentIds);
     appendParamList(params, "professor", professorIds);
     if (date) params.set("date", date);
+    if (month) params.set("month", month);
     if (view !== "upcoming") params.set("view", view);
     const qs = params.toString();
     return `/api/admin/export/bookings${qs ? `?${qs}` : ""}`;
@@ -159,6 +186,20 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
           </a>
         ))}
       </div>
+
+      {view === "completed" && completedBothJoinedCount !== null && (
+        <Card className="mt-6">
+          <div className="text-sm text-black/50 dark:text-white/50">
+            Completed classes
+            {month ? ` — ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(`${month}-01T00:00:00.000Z`))}` : ""}
+          </div>
+          <div className="mt-1 text-2xl font-bold">{completedBothJoinedCount}</div>
+          <p className="mt-1 text-sm text-black/50 dark:text-white/50">
+            Counts only classes where both the student and the guru actually joined the call — not just every class
+            whose scheduled time has passed.
+          </p>
+        </Card>
+      )}
 
       <Card className="mt-6">
         <h2 className="font-semibold">Live now</h2>
@@ -221,6 +262,18 @@ export default async function AdminBookingsPage(props: PageProps<"/arts/admin/bo
             name="date"
             type="date"
             defaultValue={date}
+            className="w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-sm outline-none focus:border-brand-600 focus:ring-1 focus:ring-brand-600 dark:border-white/15 dark:bg-neutral-800"
+          />
+        </div>
+        <div className="w-44">
+          <label htmlFor="month" className="mb-1 block text-xs font-medium text-black/60 dark:text-white/60">
+            Month
+          </label>
+          <input
+            id="month"
+            name="month"
+            type="month"
+            defaultValue={month}
             className="w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-sm outline-none focus:border-brand-600 focus:ring-1 focus:ring-brand-600 dark:border-white/15 dark:bg-neutral-800"
           />
         </div>

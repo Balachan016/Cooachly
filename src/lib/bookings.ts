@@ -78,6 +78,18 @@ export function attendanceWindow(userId: string, events: CallEventLite[]): { inA
   };
 }
 
+/**
+ * Whether a session's call actually had both the student and the professor
+ * show up at some point, per their CallAttendanceEvent rows — not just
+ * whatever its booking status happens to be. A session counts as "completed"
+ * (see bookingStatusFilter below) once its scheduled time has passed,
+ * whether or not anyone actually joined, so that status alone isn't a
+ * reliable "did this class really happen" signal — this is.
+ */
+export function bothPartiesJoined(booking: { studentId: string; professorId: string }, events: CallEventLite[]): boolean {
+  return attendanceWindow(booking.studentId, events).inAt !== null && attendanceWindow(booking.professorId, events).inAt !== null;
+}
+
 /** Same join-detection the live-status badge uses, exposed separately for the join-nudge cron sweep, which needs to know *which* party(ies) to nudge rather than a single combined status. */
 export function getMissingParties(
   booking: { studentId: string; professorId: string },

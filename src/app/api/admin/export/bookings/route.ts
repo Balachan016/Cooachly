@@ -13,13 +13,22 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const studentId = url.searchParams.get("student") || "";
   const date = url.searchParams.get("date") || "";
+  const monthParam = url.searchParams.get("month") || "";
+  const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : "";
   const viewParam = url.searchParams.get("view");
   const view = viewParam === "completed" ? "completed" : viewParam === "cancelled" ? "cancelled" : "upcoming";
+
+  const monthRange = (() => {
+    if (!month) return null;
+    const [y, m] = month.split("-").map(Number);
+    return { gte: new Date(Date.UTC(y, m - 1, 1)), lt: new Date(Date.UTC(y, m, 1)) };
+  })();
 
   const where: Prisma.BookingWhereInput = {
     professor: { site: session.site },
     ...bookingStatusFilter(view),
     ...(studentId ? { studentId } : {}),
+    ...(monthRange ? { startAt: monthRange } : {}),
     ...(date ? { startAt: { gte: new Date(`${date}T00:00:00.000Z`), lt: new Date(`${date}T23:59:59.999Z`) } } : {}),
   };
 
