@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { resolveAvailabilityPeriod, isAvailabilityPeriodAllowed, type AvailabilityPeriod } from "@/lib/availability-period";
+import { getSlotsWithStatus } from "@/lib/scheduling";
 
 const AvailabilitySchema = z
   .object({
@@ -94,6 +95,34 @@ export async function removeAvailability(availabilityId: string) {
   });
 
   revalidatePath(sitePath(session.site, "/professor/availability"));
+}
+
+/**
+ * Pulls exactly one still-open generated slot out of availability, without
+ * touching the recurring/one-off window it came from — e.g. a professor who's
+ * free every Monday 9-5 but has a one-off conflict on a single Monday. Only
+ * ever acts on a slot that's genuinely open right now (re-derived from
+ * getSlotsWithStatus, the same source the dashboard calendar itself reads
+ * from) — a slot that's since been booked, already cancelled, or never
+ * existed is silently ignored rather than blocked.
+ */
+export async function cancelOpenSlot(startAtIso: string) {
+  const session = await requireRole("PROFESSOR");
+
+  const startAt = new Date(startAtIso);
+  if (Number.isNaN(startAt.getTime())) return;
+
+  const slots = await getSlotsWithStatus(session.userId);
+  const match = slots.find((s) => s.startAt.getTime() === startAt.getTime());
+  if (!match || match.booked) return;
+
+  await prisma.blockedSlot.upsert({
+    where: { professorId_startAt: { professorId: session.userId, startAt } },
+    create: { professorId: session.userId, startAt },
+    update: {},
+  });
+
+  revalidatePath(sitePath(session.site, "/professor"));
 }
 
 /**

@@ -3,6 +3,7 @@ import { addMinutes, isBefore } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
 import type { Site } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { fetchBlockedSlotKeys, isSlotBlocked } from "@/lib/blocked-slots";
 
 export type OverviewEntry = {
   startAt: Date;
@@ -72,12 +73,13 @@ export async function buildAdminMonthOverview(
   const professorIds = professors.map((p) => p.id);
   const professorById = new Map(professors.map((p) => [p.id, p]));
 
-  const [availabilities, bookings] = await Promise.all([
+  const [availabilities, bookings, blocked] = await Promise.all([
     prisma.availability.findMany({ where: { professorId: { in: professorIds }, isActive: true } }),
     prisma.booking.findMany({
       where: { professorId: { in: professorIds }, status: { in: ["PENDING", "CONFIRMED"] }, startAt: { gte: monthStart, lt: monthEndExclusive } },
       select: { startAt: true, endAt: true, professorId: true, student: { select: { id: true, name: true } } },
     }),
+    fetchBlockedSlotKeys(professorIds),
   ]);
 
   const bookedEntries: OverviewEntry[] = bookings.map((b) => ({
@@ -114,6 +116,7 @@ export async function buildAdminMonthOverview(
 
         for (let slotStart = rangeStart; isBefore(addMinutes(slotStart, length), addMinutes(rangeEnd, 1)); slotStart = addMinutes(slotStart, length)) {
           const slotEnd = addMinutes(slotStart, length);
+          if (isSlotBlocked(blocked, professor.id, slotStart)) continue;
           const overlapsBooking = bookings.some(
             (b) => b.professorId === professor.id && isBefore(slotStart, b.endAt) && isBefore(b.startAt, slotEnd)
           );

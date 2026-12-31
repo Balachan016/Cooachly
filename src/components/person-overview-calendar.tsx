@@ -1,8 +1,16 @@
 import type { PersonOverviewMonth } from "@/lib/person-overview-calendar";
+import { CancelSlotButton } from "@/components/cancel-slot-button";
 
 const WEEKDAY_HEADERS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function PersonOverviewCalendar({ month }: { month: PersonOverviewMonth }) {
+export function PersonOverviewCalendar({
+  month,
+  canCancelOpenSlots = false,
+}: {
+  month: PersonOverviewMonth;
+  /** Professor's own calendar only — lets them pull a single still-open slot out of their availability without deleting the whole window it came from. */
+  canCancelOpenSlots?: boolean;
+}) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-black/60 dark:text-white/60">
@@ -42,6 +50,9 @@ export function PersonOverviewCalendar({ month }: { month: PersonOverviewMonth }
                                 {entry.timeLabel}{" "}
                                 {entry.status === "booked" ? entry.peerName : entry.peerName ? `open — ${entry.peerName}` : "open"}
                               </span>
+                              {canCancelOpenSlots && entry.status === "available" && (
+                                <CancelSlotButton startAtIso={entry.startAt.toISOString()} />
+                              )}
                             </div>
                           ))}
                         </div>
