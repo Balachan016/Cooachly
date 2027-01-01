@@ -525,7 +525,7 @@ export async function sendTestVoiceMessage(): Promise<{ message: string }> {
  * genuinely cancelled.
  */
 export async function repairStaleBlockedSlotsAction(): Promise<{ message: string }> {
-  const session = await requireRole("SUPERADMIN");
+  const session = await requireRole("ADMIN", "SUPERADMIN");
 
   const cleared = await repairStaleBlockedSlots();
 
@@ -536,7 +536,7 @@ export async function repairStaleBlockedSlotsAction(): Promise<{ message: string
     detail: `Cleared ${cleared} stale blocked slot(s).`,
   });
 
-  revalidatePath(sitePath(session.site, "/superadmin/settings"));
+  revalidatePath(sitePath(session.site, "/admin/availability"));
   return {
     message: cleared === 0 ? "No stale cancellations found — nothing to fix." : `Cleared ${cleared} stale slot cancellation(s). Affected professors' calendars will show the slots again.`,
   };

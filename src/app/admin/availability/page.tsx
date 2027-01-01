@@ -3,6 +3,7 @@ import { requireRole } from "@/lib/dal";
 import { Card, Select } from "@/components/ui";
 import { AdminAvailabilityForm } from "./admin-availability-form";
 import { AdminAvailabilityRow } from "./admin-availability-row";
+import { RepairBlockedSlotsButton } from "./repair-blocked-slots-button";
 import { AvailabilityMonthSwitcher } from "@/components/availability-month-switcher";
 import { CopyToNextMonthButton } from "@/components/copy-to-next-month-button";
 import { adminCopyAvailabilityToNextMonth } from "@/actions/admin-availability";
@@ -46,6 +47,21 @@ export default async function AdminAvailabilityPage(props: PageProps<"/admin/ava
         set for themselves under their own Availability page, and the ones students book against. Windows are set
         one calendar month at a time.
       </p>
+
+      <Card className="mt-4">
+        <h2 className="font-semibold">Fix hidden availability slots</h2>
+        <p className="mt-1 text-sm text-black/50 dark:text-white/50">
+          One-time cleanup for a bug (already fixed going forward) where a professor who cancelled a day, then
+          removed and re-added their availability for that same date/time, would find the slot still hidden — left
+          over from the earlier cancellation. Safe to run anytime and as many times as you like: it only clears a
+          cancellation that exactly matches a slot a professor&apos;s <em>current</em> availability would generate
+          right now, and never touches a slot that&apos;s still genuinely cancelled. Covers every professor on both
+          sites in one pass.
+        </p>
+        <div className="mt-4">
+          <RepairBlockedSlotsButton />
+        </div>
+      </Card>
 
       <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
         <div className="w-64">

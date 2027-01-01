@@ -3,7 +3,6 @@ import { requireRole } from "@/lib/dal";
 import { Card } from "@/components/ui";
 import { ExchangeRateForm } from "./exchange-rate-form";
 import { ConsentTemplateForm } from "./consent-template-form";
-import { RepairBlockedSlotsButton } from "./repair-blocked-slots-button";
 import { getConsentTemplateSource } from "@/lib/consent";
 
 export default async function SuperadminSettingsPage() {
@@ -46,21 +45,6 @@ export default async function SuperadminSettingsPage() {
         <div className="mt-4 grid gap-6 lg:grid-cols-2">
           <ConsentTemplateForm role="PROFESSOR" label="Professor / Guru" content={professorConsent} />
           <ConsentTemplateForm role="STUDENT" label="Student" content={studentConsent} />
-        </div>
-      </Card>
-
-      <Card className="mt-6">
-        <h2 className="font-semibold">Fix hidden availability slots</h2>
-        <p className="mt-1 text-sm text-black/50 dark:text-white/50">
-          One-time cleanup for a bug (already fixed going forward) where a professor who cancelled a day, then
-          removed and re-added their availability for that same date/time, would find the slot still hidden — left
-          over from the earlier cancellation. Safe to run anytime and as many times as you like: it only clears a
-          cancellation that exactly matches a slot a professor&apos;s <em>current</em> availability would generate
-          right now, and never touches a slot that&apos;s still genuinely cancelled. Covers every professor on both
-          sites in one pass.
-        </p>
-        <div className="mt-4">
-          <RepairBlockedSlotsButton />
         </div>
       </Card>
     </div>
