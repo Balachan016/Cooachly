@@ -25,3 +25,18 @@ export async function fetchBlockedSlotKeys(professorIds: string[]): Promise<Set<
 export function isSlotBlocked(blocked: Set<string>, professorId: string, startAt: Date): boolean {
   return blocked.has(blockedKey(professorId, startAt));
 }
+
+/**
+ * Clears any cancelled-slot record at these exact instants — called right
+ * after (re)adding availability that covers them, since explicitly declaring
+ * a time available again is a stronger, more recent signal than an earlier
+ * "Cancel day" at that same time. Without this, re-adding a window after
+ * cancelling it (or a day within it) would silently keep the slot hidden
+ * forever, since BlockedSlot has no link back to the window it came from.
+ */
+export async function unblockSlots(professorId: string, startAts: Date[]): Promise<void> {
+  if (startAts.length === 0) return;
+  await prisma.blockedSlot.deleteMany({
+    where: { professorId, startAt: { in: startAts } },
+  });
+}
