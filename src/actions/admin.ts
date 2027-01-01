@@ -11,6 +11,7 @@ import { sendTestVoiceCall } from "@/lib/notifications/voice-nudge";
 import { isPushConfigured, sendPushToUser } from "@/lib/notifications/push";
 import { logNotification } from "@/lib/notifications/log";
 import { logAudit } from "@/lib/audit";
+import { repairStaleBlockedSlots } from "@/lib/blocked-slots";
 import { createDailyRoomForBooking, isDailyConfigured } from "@/lib/daily";
 import { sitePath, SITE_CONFIG, DEFAULT_SITE } from "@/lib/site";
 import { getAppUrl } from "@/lib/url";
@@ -510,4 +511,33 @@ export async function sendTestVoiceMessage(): Promise<{ message: string }> {
     phone: admin.phone,
     brandName: SITE_CONFIG[admin.site].brandName,
   });
+}
+
+/**
+ * One-time (but safe to re-run) data repair: clears any BlockedSlot left
+ * stranded from before a professor's re-added availability cleared it
+ * automatically (see addAvailability) — e.g. a professor who cancelled a
+ * day, then removed and re-added a window at that same date/time before this
+ * repair existed would otherwise find that slot hidden forever. Covers every
+ * professor across both sites in one pass; only ever deletes a block that
+ * exactly matches a slot a currently-active availability window would
+ * generate right now, so it can't accidentally reveal a slot that's still
+ * genuinely cancelled.
+ */
+export async function repairStaleBlockedSlotsAction(): Promise<{ message: string }> {
+  const session = await requireRole("SUPERADMIN");
+
+  const cleared = await repairStaleBlockedSlots();
+
+  await logAudit({
+    site: session.site,
+    action: "STALE_BLOCKED_SLOTS_REPAIRED",
+    actorId: session.userId,
+    detail: `Cleared ${cleared} stale blocked slot(s).`,
+  });
+
+  revalidatePath(sitePath(session.site, "/superadmin/settings"));
+  return {
+    message: cleared === 0 ? "No stale cancellations found — nothing to fix." : `Cleared ${cleared} stale slot cancellation(s). Affected professors' calendars will show the slots again.`,
+  };
 }
