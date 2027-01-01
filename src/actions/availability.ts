@@ -1,15 +1,13 @@
 "use server";
 
 import * as z from "zod";
-import { addDays, addMinutes, isBefore, startOfDay } from "date-fns";
-import { fromZonedTime } from "date-fns-tz";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/dal";
 import { sitePath } from "@/lib/site";
 import { resolveAvailabilityPeriod, isAvailabilityPeriodAllowed, type AvailabilityPeriod } from "@/lib/availability-period";
 import { getSlotsWithStatus } from "@/lib/scheduling";
-import { unblockSlots } from "@/lib/blocked-slots";
+import { unblockSlots, expandAvailabilityToSlotStarts } from "@/lib/blocked-slots";
 
 const AvailabilitySchema = z
   .object({
@@ -38,62 +36,6 @@ const ARTS_SESSION_LENGTH_MINUTES = 30;
 function periodFromDateString(date: string): AvailabilityPeriod {
   const [year, month] = date.split("-").map(Number);
   return { year, month };
-}
-
-// How far ahead a newly (re)added window's slots are searched for a stale
-// BlockedSlot to clear — matches scheduling.ts's own look-ahead, since a
-// slot further out than that wouldn't be shown (or bookable) anyway.
-const UNBLOCK_LOOKAHEAD_DAYS = 70;
-
-function formatDateOnly(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Every slot instant a single newly-(re)created availability row would
- * generate over the next ~10 weeks — mirrors the same date-matching and
- * time-stepping getSlotsWithStatus uses to expand a window into slots, kept
- * as its own copy here (consistent with the existing scheduling.ts /
- * person-overview-calendar.ts / admin-overview-calendar.ts split) since this
- * one only needs the bare instants, not full AvailableSlot rows. Used right
- * after creating the row to clear any stale BlockedSlot left over from an
- * earlier "Cancel day" at the same exact time.
- */
-function slotStartsForNewAvailability(row: {
-  date: Date | null;
-  dayOfWeek: number | null;
-  periodYear: number;
-  periodMonth: number;
-  startTime: string;
-  endTime: string;
-  timezone: string;
-  sessionLengthMinutes: number;
-}): Date[] {
-  const now = new Date();
-  const windowEnd = addDays(now, UNBLOCK_LOOKAHEAD_DAYS);
-  const starts: Date[] = [];
-
-  for (let cursor = startOfDay(now); isBefore(cursor, windowEnd); cursor = addDays(cursor, 1)) {
-    const dateStr = formatDateOnly(cursor);
-    const matches = row.date
-      ? formatDateOnly(row.date) === dateStr
-      : row.dayOfWeek === cursor.getDay() && row.periodYear === cursor.getFullYear() && row.periodMonth === cursor.getMonth() + 1;
-    if (!matches) continue;
-
-    const rangeStart = fromZonedTime(`${dateStr}T${row.startTime}:00`, row.timezone);
-    const rangeEnd = fromZonedTime(`${dateStr}T${row.endTime}:00`, row.timezone);
-    for (
-      let slotStart = rangeStart;
-      isBefore(addMinutes(slotStart, row.sessionLengthMinutes), addMinutes(rangeEnd, 1));
-      slotStart = addMinutes(slotStart, row.sessionLengthMinutes)
-    ) {
-      starts.push(slotStart);
-    }
-  }
-  return starts;
 }
 
 export async function addAvailability(formData: FormData) {
@@ -146,7 +88,7 @@ export async function addAvailability(formData: FormData) {
   // any earlier "Cancel day" at that same exact time — otherwise a
   // previously-cancelled slot would stay hidden forever even after being
   // re-added, since BlockedSlot has no link back to the window it came from.
-  await unblockSlots(session.userId, rows.flatMap(slotStartsForNewAvailability));
+  await unblockSlots(session.userId, rows.flatMap(expandAvailabilityToSlotStarts));
 
   revalidatePath(sitePath(session.site, "/professor/availability"));
 }
